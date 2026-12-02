@@ -134,11 +134,13 @@ use eframe::egui;
 
 const FORM_WIDTH: f32 = 380.0;
 
-pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> Option<UnlockAction> {
+/// `busy` : texte affiché pendant qu'une ouverture / création tourne en
+/// arrière-plan (« Ouverture… ») ; le formulaire est alors désactivé.
+pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles, busy: Option<&str>) -> Option<UnlockAction> {
     let mut submitted = false;
     let mut forget = None;
 
-    ui.vertical_centered(|ui| {
+    ui.add_enabled_ui(busy.is_none(), |ui| ui.vertical_centered(|ui| {
         ui.add_space(40.0);
         ui.heading("Gest MDP");
         ui.add_space(16.0);
@@ -170,15 +172,27 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> O
                     ui.add_space(8.0);
                 }
 
-                let label = match form.mode {
-                    Mode::Open => "Déverrouiller",
-                    Mode::Create => "Créer la base",
-                };
-                submitted |= ui.button(label).clicked();
+                if let Some(text) = busy {
+                    // Le déchiffrement (Argon2) tourne dans un autre thread :
+                    // la fenêtre reste fluide et on montre qu'on travaille.
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(text);
+                    });
+                } else {
+                    let label = match form.mode {
+                        Mode::Open => "Déverrouiller",
+                        Mode::Create => "Créer la base",
+                    };
+                    submitted |= ui.button(label).clicked();
+                }
             });
         });
-    });
+    }));
 
+    if busy.is_some() {
+        return None;
+    }
     if let Some(path) = forget {
         return Some(UnlockAction::Forget(path));
     }

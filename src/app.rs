@@ -5,6 +5,8 @@
 //! (ouvrir la base, sauvegarder, copier…). L'UI ne touche jamais au disque.
 
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Instant;
 
 use eframe::egui;
@@ -55,6 +57,8 @@ pub struct GestMdpApp {
     clipboard: ClipboardTimer,
     /// Verrouillage automatique après une période d'inactivité.
     idle: IdleTimer,
+    /// Ouverture / création de base en cours dans un autre thread.
+    opening: Option<Opening>,
 }
 
 impl GestMdpApp {
@@ -80,6 +84,7 @@ impl GestMdpApp {
                 idle::timeout_from_env(std::env::var(idle::TIMEOUT_ENV_VAR).ok().as_deref()),
                 Instant::now(),
             ),
+            opening: None,
         }
     }
 
@@ -187,6 +192,49 @@ impl GestMdpApp {
 /// choisie, si son fichier existe encore.
 fn locked_form(recent: &RecentFiles) -> ui::unlock::UnlockForm {
     ui::unlock::UnlockForm::preselected(recent.most_recent().filter(|p| p.exists()))
+}
+
+/// Ouverture (ou création) d'une base qui tourne dans un autre thread.
+///
+/// Le déchiffrement passe par Argon2, volontairement lent (c'est ce qui
+/// ralentit une attaque par force brute). Fait dans le thread de
+/// l'interface, il figerait la fenêtre ; ici il tourne à côté, et le
+/// résultat revient par un canal (`mpsc`).
+struct Opening {
+    result: mpsc::Receiver<Result<Vault, String>>,
+    /// Texte affiché pendant l'attente.
+    label: &'static str,
+}
+
+impl Opening {
+    /// Lance l'opération. `notify` est appelé dans le thread à la fin, pour
+    /// réveiller l'interface (qui ne redessine que sur un événement).
+    fn start(path: PathBuf, password: Zeroizing<String>, create: bool, notify: impl FnOnce() + Send + 'static) -> Self {
+        let (tx, rx) = mpsc::channel();
+        // `move` : le thread devient propriétaire du chemin et du mot de
+        // passe ; `Vault` doit être `Send` pour revenir par le canal.
+        thread::spawn(move || {
+            let _ = tx.send(open_or_create(path, password, create));
+            notify();
+        });
+        let label = if create { "Création de la base…" } else { "Ouverture de la base…" };
+        Self { result: rx, label }
+    }
+
+    /// Résultat s'il est arrivé (sans bloquer), `None` sinon.
+    fn poll(&self) -> Option<Result<Vault, String>> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("L'ouverture a échoué de façon inattendue.".to_owned())),
+        }
+    }
+}
+
+/// Fonction qui réveille l'interface depuis un autre thread.
+fn notify_ui(ctx: &egui::Context) -> impl FnOnce() + Send + 'static {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
 }
 
 /// Ouvre ou crée une base. Le message d'erreur renvoyé est destiné à être
@@ -362,34 +410,43 @@ impl eframe::App for GestMdpApp {
 
         match &mut self.screen {
             Screen::Locked(form) => {
-                let recent = &self.recent;
-                let request = egui::CentralPanel::default()
-                    .show(ui, |ui| ui::unlock::show(ui, form, recent))
-                    .inner;
-                let request = match request {
-                    Some(UnlockAction::Forget(path)) => {
-                        self.recent.remove(&path);
-                        None
-                    }
-                    Some(UnlockAction::Open { path, password }) => Some((path, password, false)),
-                    Some(UnlockAction::Create { path, password }) => Some((path, password, true)),
-                    None => None,
-                };
-
                 // `form` emprunte `self.screen` ; on ne touche donc ici qu'aux
-                // AUTRES champs (vault, recent, status) : Rust accepte ces
-                // emprunts de champs distincts.
-                if let Some((path, password, create)) = request {
-                    match open_or_create(path, password, create) {
+                // AUTRES champs (opening, vault, recent, status) : Rust accepte
+                // ces emprunts de champs distincts.
+
+                // 1. Une ouverture lancée en arrière-plan est-elle terminée ?
+                if let Some(result) = self.opening.as_ref().and_then(Opening::poll) {
+                    self.opening = None;
+                    match result {
                         Ok(vault) => {
                             // Retenue seulement après une ouverture réussie.
                             self.recent.push(vault.path());
                             self.vault = Some(vault);
                             self.status = None;
+                            self.idle.touch(Instant::now());
                             next_screen = Some(Screen::Unlocked(Default::default()));
                         }
                         Err(message) => form.fail(message),
                     }
+                }
+
+                // 2. Le formulaire (désactivé pendant une ouverture).
+                let recent = &self.recent;
+                let busy = self.opening.as_ref().map(|o| o.label);
+                let request = egui::CentralPanel::default()
+                    .show(ui, |ui| ui::unlock::show(ui, form, recent, busy))
+                    .inner;
+
+                // 3. Nouvelle demande : on lance le déchiffrement dans un thread.
+                match request {
+                    Some(UnlockAction::Forget(path)) => self.recent.remove(&path),
+                    Some(UnlockAction::Open { path, password }) => {
+                        self.opening = Some(Opening::start(path, password, false, notify_ui(&ctx)));
+                    }
+                    Some(UnlockAction::Create { path, password }) => {
+                        self.opening = Some(Opening::start(path, password, true, notify_ui(&ctx)));
+                    }
+                    None => {}
                 }
             }
             Screen::Unlocked(state) => {
@@ -426,6 +483,47 @@ impl eframe::App for GestMdpApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    fn fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx")
+    }
+
+    /// Attend la fin d'une ouverture en arrière-plan (10 s maximum).
+    fn wait(opening: &Opening) -> Result<Vault, String> {
+        for _ in 0..1000 {
+            if let Some(result) = opening.poll() {
+                return result;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("l'ouverture n'a pas abouti en 10 s");
+    }
+
+    #[test]
+    fn background_opening_returns_the_vault_and_wakes_the_ui() {
+        let woken = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&woken);
+        let opening = Opening::start(fixture(), Zeroizing::new("test".into()), false, move || {
+            flag.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(opening.label, "Ouverture de la base…");
+
+        let vault = wait(&opening).expect("base ouverte");
+        assert!(vault.group_tree().children.iter().any(|g| g.name == "Internet"));
+        assert!(woken.load(Ordering::SeqCst), "l'interface doit être réveillée");
+    }
+
+    #[test]
+    fn background_opening_reports_wrong_password() {
+        let opening = Opening::start(fixture(), Zeroizing::new("faux".into()), false, || {});
+        let message = wait(&opening).err().expect("doit échouer");
+        assert!(message.contains("mot de passe incorrect"), "{message}");
+    }
 
     #[test]
     fn window_title_shows_file_and_unsaved_marker() {
