@@ -176,13 +176,8 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm) -> Option<UnlockAction> {
 fn file_row(ui: &mut egui::Ui, form: &mut UnlockForm) {
     ui.label("Fichier :");
     ui.horizontal(|ui| {
-        let shown = form
-            .path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "aucun fichier choisi".to_owned());
-        ui.add_sized([FORM_WIDTH - 90.0, 20.0], egui::Label::new(shown).truncate());
-
+        // Bouton d'abord : le chemin prend ensuite toute la largeur restante,
+        // aligné à gauche et tronqué s'il est trop long.
         if ui.button("Choisir…").clicked() {
             let dialog = rfd::FileDialog::new().add_filter("Base KeePass", &["kdbx"]);
             let picked = match form.mode {
@@ -196,6 +191,13 @@ fn file_row(ui: &mut egui::Ui, form: &mut UnlockForm) {
                 form.set_path(path);
             }
         }
+
+        let shown = form
+            .path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "aucun fichier choisi".to_owned());
+        ui.add(egui::Label::new(shown).truncate());
     });
 }
 
