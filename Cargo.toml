@@ -17,6 +17,8 @@ arboard = "3.7"
 rfd = "0.18"
 # Effacement des secrets en mémoire
 zeroize = "1.9"
+# Dates (conversion UTC -> heure locale pour l'affichage)
+chrono = "0.4"
 # Gestion d'erreurs simple
 anyhow = "1.0"
 # Définition de nos propres types d'erreur (VaultError)

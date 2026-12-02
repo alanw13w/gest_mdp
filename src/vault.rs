@@ -8,9 +8,11 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read};
 use std::path::{Path, PathBuf};
 
+use chrono::NaiveDateTime;
 use keepass::config::{DatabaseVersion, KdfConfig};
-use keepass::db::DatabaseOpenError;
+use keepass::db::{DatabaseOpenError, GroupRef, fields};
 use keepass::{Database, DatabaseKey};
+use zeroize::Zeroizing;
 
 /// Erreurs présentées à l'utilisateur.
 #[derive(Debug, thiserror::Error)]
@@ -174,6 +176,100 @@ impl Vault {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Lecture : vues simplifiées de la base, prêtes à afficher.
+//
+// L'interface ne manipule que ces structures (et les identifiants), jamais
+// directement les types de la bibliothèque.
+// ---------------------------------------------------------------------------
+
+/// Identifiants stables (UUID) des groupes et entrées. L'interface mémorise
+/// la sélection avec eux plutôt qu'avec des références, qui seraient
+/// invalidées à chaque modification de la base.
+pub use keepass::db::{EntryId, GroupId};
+
+/// Un groupe et ses sous-groupes, dans l'ordre du fichier.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupNode {
+    pub id: GroupId,
+    pub name: String,
+    /// Nombre d'entrées directement dans ce groupe (hors sous-groupes).
+    pub entry_count: usize,
+    pub children: Vec<GroupNode>,
+}
+
+/// Ce qu'on affiche d'une entrée dans la liste.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntrySummary {
+    pub id: EntryId,
+    pub title: String,
+    pub username: String,
+}
+
+/// Tout ce qu'on affiche d'une entrée sélectionnée.
+/// Pas de `Debug` : il révélerait le mot de passe.
+pub struct EntryDetails {
+    pub title: String,
+    pub username: String,
+    pub password: Zeroizing<String>,
+    pub url: String,
+    pub notes: String,
+    /// Date de dernière modification, en UTC (format KeePass).
+    pub modified: Option<NaiveDateTime>,
+}
+
+impl Vault {
+    pub fn root_id(&self) -> GroupId {
+        self.db.root().id()
+    }
+
+    /// Arborescence complète des groupes à partir de la racine.
+    pub fn group_tree(&self) -> GroupNode {
+        fn build(group: GroupRef<'_>) -> GroupNode {
+            GroupNode {
+                id: group.id(),
+                name: group.name.clone(),
+                entry_count: group.entry_ids().count(),
+                // Appel récursif pour chaque sous-groupe.
+                children: group.groups().map(build).collect(),
+            }
+        }
+        build(self.db.root())
+    }
+
+    /// Entrées directement contenues dans `group`, triées par titre
+    /// (sans tenir compte de la casse). Vide si le groupe n'existe pas.
+    pub fn entries_in(&self, group: GroupId) -> Vec<EntrySummary> {
+        let Some(group) = self.db.group(group) else {
+            return Vec::new();
+        };
+        let mut entries: Vec<EntrySummary> = group
+            .entries()
+            .map(|e| EntrySummary {
+                id: e.id(),
+                title: e.get_title().unwrap_or_default().to_owned(),
+                username: e.get_username().unwrap_or_default().to_owned(),
+            })
+            .collect();
+        entries.sort_by_key(|e| e.title.to_lowercase());
+        entries
+    }
+
+    /// Détail d'une entrée, ou `None` si elle n'existe pas (ou plus).
+    pub fn entry_details(&self, id: EntryId) -> Option<EntryDetails> {
+        let e = self.db.entry(id)?;
+        let text = |field: &str| e.get(field).unwrap_or_default().to_owned();
+        Some(EntryDetails {
+            title: text(fields::TITLE),
+            username: text(fields::USERNAME),
+            password: Zeroizing::new(text(fields::PASSWORD)),
+            url: text(fields::URL),
+            notes: text(fields::NOTES),
+            modified: e.times.last_modification,
+        })
+    }
+}
+
 /// Traduit les erreurs de la bibliothèque en erreurs compréhensibles.
 /// `data` (le contenu du fichier) sert à connaître la version du format.
 fn open_error(e: DatabaseOpenError, data: &[u8]) -> VaultError {
@@ -207,7 +303,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keepass::db::fields;
 
     const PASSWORD: &str = "correct horse battery staple";
 
@@ -231,6 +326,115 @@ mod tests {
 
         let reopened = Vault::open(&path, PASSWORD).unwrap();
         assert_eq!(reopened.db(), vault.db());
+    }
+
+    /// Base d'exemple :
+    ///   racine
+    ///   ├── Internet        (entrées « mail » et « Banque », ajoutées dans cet ordre)
+    ///   │   └── Réseaux     (entrée « Forum »)
+    ///   └── Vide
+    /// Renvoie aussi l'id du groupe Internet et celui de l'entrée « mail ».
+    fn sample(dir: &Path) -> (Vault, GroupId, EntryId) {
+        let mut vault = create_fast(&dir.join("exemple.kdbx"));
+        let mut root = vault.db_mut().root_mut();
+
+        let mut internet = root.add_group();
+        internet.name = "Internet".into();
+        let internet_id = internet.id();
+
+        let mail_id = internet
+            .add_entry()
+            .edit(|e| {
+                e.set_unprotected(fields::TITLE, "mail");
+                e.set_unprotected(fields::USERNAME, "alice@exemple.ch");
+                e.set_protected(fields::PASSWORD, "m0t-de-passe");
+                e.set_unprotected(fields::URL, "https://mail.exemple.ch");
+                e.set_unprotected(fields::NOTES, "ligne 1\nligne 2");
+            })
+            .id();
+        internet.add_entry().set_unprotected(fields::TITLE, "Banque");
+
+        let mut reseaux = internet.add_group();
+        reseaux.name = "Réseaux".into();
+        reseaux.add_entry().set_unprotected(fields::TITLE, "Forum");
+
+        root.add_group().name = "Vide".into();
+
+        (vault, internet_id, mail_id)
+    }
+
+    #[test]
+    fn group_tree_reflects_structure_in_file_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, internet_id, _) = sample(dir.path());
+
+        let tree = vault.group_tree();
+        assert_eq!(tree.id, vault.root_id());
+        assert_eq!(tree.entry_count, 0);
+
+        let names: Vec<&str> = tree.children.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Internet", "Vide"]);
+
+        let internet = &tree.children[0];
+        assert_eq!(internet.id, internet_id);
+        assert_eq!(internet.entry_count, 2);
+        assert_eq!(internet.children.len(), 1);
+        assert_eq!(internet.children[0].name, "Réseaux");
+        assert_eq!(internet.children[0].entry_count, 1);
+        assert!(tree.children[1].children.is_empty());
+    }
+
+    #[test]
+    fn entries_are_sorted_by_title_ignoring_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, internet_id, mail_id) = sample(dir.path());
+
+        let entries = vault.entries_in(internet_id);
+        let titles: Vec<&str> = entries.iter().map(|e| e.title.as_str()).collect();
+        // Seulement les entrées du groupe lui-même, pas « Forum » (sous-groupe).
+        assert_eq!(titles, ["Banque", "mail"]);
+        assert_eq!(entries[1].id, mail_id);
+        assert_eq!(entries[1].username, "alice@exemple.ch");
+        assert_eq!(entries[0].username, "", "champ absent -> chaîne vide");
+    }
+
+    #[test]
+    fn unknown_ids_give_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, _) = sample(dir.path());
+        assert!(vault.entries_in(GroupId::new()).is_empty());
+        assert!(vault.entry_details(EntryId::new()).is_none());
+    }
+
+    #[test]
+    fn entry_details_expose_all_displayed_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, mail_id) = sample(dir.path());
+
+        let d = vault.entry_details(mail_id).unwrap();
+        assert_eq!(d.title, "mail");
+        assert_eq!(d.username, "alice@exemple.ch");
+        assert_eq!(d.password.as_str(), "m0t-de-passe");
+        assert_eq!(d.url, "https://mail.exemple.ch");
+        assert_eq!(d.notes, "ligne 1\nligne 2");
+        assert!(d.modified.is_some());
+    }
+
+    #[test]
+    fn keepassxc_database_tree_and_entry() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx");
+        let vault = Vault::open(&path, "test").unwrap();
+
+        let tree = vault.group_tree();
+        let internet = tree.children.iter().find(|g| g.name == "Internet").unwrap();
+        let entries = vault.entries_in(internet.id);
+        assert_eq!(entries.len(), 1);
+
+        let d = vault.entry_details(entries[0].id).unwrap();
+        assert_eq!(d.title, "Exemple");
+        assert_eq!(d.username, "bob");
+        assert_eq!(d.password.as_str(), "mdp-exemple");
+        assert_eq!(d.url, "https://exemple.ch");
     }
 
     #[test]
