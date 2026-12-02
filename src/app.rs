@@ -11,6 +11,7 @@ use eframe::egui;
 use zeroize::Zeroizing;
 
 use crate::clipboard::{self, CLEAR_AFTER, ClipboardTimer};
+use crate::idle::{self, IdleTimer};
 use crate::recent::RecentFiles;
 use crate::ui::entry_editor::EditTarget;
 use crate::ui::vault_view::{VaultAction, VaultViewState};
@@ -52,6 +53,8 @@ pub struct GestMdpApp {
     allow_close: bool,
     /// Effacement automatique du dernier secret copié.
     clipboard: ClipboardTimer,
+    /// Verrouillage automatique après une période d'inactivité.
+    idle: IdleTimer,
 }
 
 impl GestMdpApp {
@@ -73,6 +76,35 @@ impl GestMdpApp {
             exit_prompt_error: None,
             allow_close: false,
             clipboard: ClipboardTimer::default(),
+            idle: IdleTimer::new(
+                idle::timeout_from_env(std::env::var(idle::TIMEOUT_ENV_VAR).ok().as_deref()),
+                Instant::now(),
+            ),
+        }
+    }
+
+    /// Verrouille la base si l'utilisateur n'a rien fait depuis le délai.
+    /// S'il reste des modifications non enregistrées, on ne les jette pas :
+    /// on pose la question « Enregistrer ? » à la place.
+    fn tick_idle(&mut self, ctx: &egui::Context) {
+        if self.vault.is_none() || self.exit_prompt.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        if !self.idle.expired(now) {
+            ctx.request_repaint_after(self.idle.remaining(now));
+            return;
+        }
+        let message = format!(
+            "Verrouillée automatiquement après {} d'inactivité.",
+            idle::format_duration(self.idle.timeout())
+        );
+        if self.has_unsaved_changes() {
+            self.exit_prompt = Some(PendingExit::Lock);
+            self.idle.touch(now); // ne pas reposer la question à chaque image
+        } else {
+            self.lock();
+            self.status = Some(message);
         }
     }
 
@@ -295,12 +327,24 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
 }
 
 impl eframe::App for GestMdpApp {
+    /// Appelé avant chaque image, ET même quand la fenêtre est réduite :
+    /// c'est là qu'on gère ce qui doit arriver à heure fixe (effacer le
+    /// presse-papiers, verrouiller), que la fenêtre soit visible ou non.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick_clipboard(ctx);
+        self.tick_idle(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.intercept_close(&ctx);
-        // Avant de dessiner : le message « Presse-papiers effacé » doit
-        // apparaître dans CETTE image (la suivante peut ne jamais venir).
-        self.tick_clipboard(&ctx);
+        // Toute action de l'utilisateur (souris, clavier, molette…) repousse
+        // le verrouillage automatique. Fait ici et pas dans `logic` : quand
+        // la fenêtre est cachée, `logic` revoit les événements de la
+        // dernière image affichée.
+        if ctx.input(|i| !i.events.is_empty()) {
+            self.idle.touch(Instant::now());
+        }
 
         // Barre d'état en bas de la fenêtre (les panneaux latéraux doivent
         // être ajoutés avant le panneau central).
