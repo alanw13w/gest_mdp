@@ -365,6 +365,42 @@ Critère de fin : un .exe autonome qu'on peut lancer sur un autre PC Windows.
 
 
 --------------------------------------------------------------------------------
+ÉTAPE 10 - Refonte de l'interface                                [TERMINÉE]
+--------------------------------------------------------------------------------
+Pourquoi : l'interface d'origine (thème egui par défaut, consignes en
+texte, tout au même niveau) n'était « pas moderne et pas organisée ».
+
+Direction choisie : « coffre-fort ». Ardoise bleu-vert + laiton, plutôt
+que le bleu de tous les gestionnaires de mots de passe. Police Atkinson
+Hyperlegible (Braille Institute) : aucun caractère confondable, utile
+pour lire des mots de passe. Un seul élément marquant : le mot de passe
+affiché en grand, chiffres en laiton, symboles en bleu-vert.
+
+[x] ui/theme.rs : palettes claire / sombre, polices, tailles, espacements
+    + test de contraste WCAG sur toutes les combinaisons texte / fond
+[x] ui/widgets.rs : lignes d'entrée (pastille d'initiale), lignes de
+    groupe, mot de passe coloré, jauge de robustesse, boutons
+[x] Vue principale : barre du haut (logo, base, recherche au centre,
+    Enregistrer / Verrouiller / Options), arbre de groupes sur mesure,
+    liste avec en-tête de groupe, détail en carte, états vides
+[x] Éditeur : champs aérés, Générer à côté du mot de passe, jauge
+[x] Déverrouillage : logo, carte, bases récentes en lignes, lien
+    « Créer une nouvelle base » au lieu des onglets
+[x] Notifications qui s'effacent seules (ui/toast.rs) au lieu de la
+    barre d'état ; dialogues aux couleurs (rouge pour supprimer)
+[x] Icône recolorée et reprise comme logo
+
+Pièges rencontrés :
+- symboles absents des polices (☰, ⏷, 🗐 -> carrés vides) et emoji
+  colorés (➕, 👁) : flèche dessinée à la main, actions écrites
+  (« Copier », « Afficher »), menu « Options »
+- police mono variable affichée trop fine -> version Regular fixe
+- le test de contraste a fait foncer le laiton du thème clair
+
+Vérifié à l'écran dans les deux thèmes ; 115 tests.
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)

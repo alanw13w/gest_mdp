@@ -22,7 +22,10 @@ passe** : préférez KeePassXC.
 - Verrouillage automatique après 5 minutes d'inactivité
 - `*` dans le titre et question avant de fermer s'il reste des
   modifications non enregistrées
-- Thème clair / sombre, raccourcis clavier
+- Thème clair / sombre (ou celui du système), raccourcis clavier
+- Interface « coffre-fort » : ardoise et laiton, police Atkinson
+  Hyperlegible (aucun caractère confondable), mot de passe affiché avec
+  les chiffres et les symboles en couleur, jauge de robustesse
 
 Tout ce que Gest MDP n'affiche pas (champs personnalisés, pièces jointes,
 historique, icônes…) est conservé à l'enregistrement : une base modifiée
@@ -100,6 +103,10 @@ la corbeille.
 | `src/app.rs` | État de l'application ; seul endroit qui exécute les actions |
 | `src/vault.rs` | Seul module qui parle à la bibliothèque `keepass` : ouvrir, lire, modifier, enregistrer |
 | `src/ui/` | Écrans egui : ils dessinent et renvoient des *actions*, sans toucher au disque |
+| `src/ui/theme.rs` | Identité visuelle : couleurs (ardoise et laiton), polices, espacements |
+| `src/ui/widgets.rs` | Composants : lignes de liste, mot de passe coloré, jauge, boutons |
+| `src/ui/toast.rs` | Notifications qui s'effacent seules |
+| `assets/polices/` | Police Atkinson Hyperlegible et sa licence (OFL) |
 | `src/generator.rs` | Générateur de mots de passe |
 | `src/clipboard.rs`, `src/idle.rs` | Minuteries du presse-papiers et du verrouillage |
 | `src/recent.rs` | Liste des bases récentes |
