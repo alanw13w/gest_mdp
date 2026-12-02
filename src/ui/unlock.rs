@@ -130,65 +130,97 @@ pub fn ensure_kdbx_extension(path: PathBuf) -> PathBuf {
 // Dessin (egui)
 // ---------------------------------------------------------------------------
 
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
-const FORM_WIDTH: f32 = 380.0;
+use super::{theme, widgets};
+
+/// Largeur de la carte centrale.
+const CARD_WIDTH: f32 = 440.0;
 
 /// `busy` : texte affiché pendant qu'une ouverture / création tourne en
 /// arrière-plan (« Ouverture… ») ; le formulaire est alors désactivé.
 pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles, busy: Option<&str>) -> Option<UnlockAction> {
     let mut submitted = false;
     let mut forget = None;
+    let p = theme::palette(ui);
 
-    ui.add_enabled_ui(busy.is_none(), |ui| ui.vertical_centered(|ui| {
-        ui.add_space(40.0);
-        ui.heading("Gest MDP");
-        ui.add_space(16.0);
-
-        // Onglets Ouvrir / Créer
-        ui.horizontal(|ui| {
-            // Centre approximativement les deux onglets.
-            ui.add_space((ui.available_width() - 220.0).max(0.0) / 2.0);
-            let mut mode = form.mode;
-            ui.selectable_value(&mut mode, Mode::Open, "Ouvrir une base");
-            ui.selectable_value(&mut mode, Mode::Create, "Nouvelle base");
-            form.set_mode(mode);
-        });
-        ui.add_space(16.0);
-
-        ui.allocate_ui(egui::vec2(FORM_WIDTH, 0.0), |ui| {
-            ui.vertical(|ui| {
-                if form.mode == Mode::Open && !recent.is_empty() {
-                    forget = recent_list(ui, form, recent);
-                    ui.add_space(8.0);
-                }
-                file_row(ui, form);
+    ui.add_enabled_ui(busy.is_none(), |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space((ui.available_height() * 0.08).clamp(24.0, 80.0));
+                widgets::app_logo(ui, 64.0);
                 ui.add_space(8.0);
-                submitted |= password_fields(ui, form);
-                ui.add_space(8.0);
+                ui.label(RichText::new("Gest MDP").text_style(theme::title_style()));
+                let subtitle = match form.mode {
+                    Mode::Open => "Ouvrez votre base de mots de passe KeePass.",
+                    Mode::Create => "Créez une nouvelle base KeePass (.kdbx).",
+                };
+                ui.label(RichText::new(subtitle).color(p.muted));
+                ui.add_space(20.0);
 
-                if let Some(error) = &form.error {
-                    ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
-                    ui.add_space(8.0);
-                }
+                // La carte : tout le formulaire.
+                ui.allocate_ui(egui::vec2(CARD_WIDTH, 0.0), |ui| {
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .stroke(egui::Stroke::new(1.0, p.border))
+                        .corner_radius(egui::CornerRadius::same(14))
+                        .inner_margin(egui::Margin::same(22))
+                        .show(ui, |ui| {
+                            ui.set_width(CARD_WIDTH - 44.0);
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                match form.mode {
+                                    Mode::Open => forget = open_section(ui, form, recent),
+                                    Mode::Create => create_section(ui, form),
+                                }
+                                ui.add_space(14.0);
+                                submitted |= password_fields(ui, form);
 
-                if let Some(text) = busy {
-                    // Le déchiffrement (Argon2) tourne dans un autre thread :
-                    // la fenêtre reste fluide et on montre qu'on travaille.
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(text);
-                    });
-                } else {
-                    let label = match form.mode {
-                        Mode::Open => "Déverrouiller",
-                        Mode::Create => "Créer la base",
-                    };
-                    submitted |= ui.button(label).clicked();
-                }
+                                if let Some(error) = &form.error {
+                                    ui.add_space(6.0);
+                                    ui.colored_label(p.danger, format!("⚠ {error}"));
+                                }
+                                ui.add_space(14.0);
+
+                                if let Some(text) = busy {
+                                    // Le déchiffrement (Argon2) tourne dans un autre
+                                    // thread : la fenêtre reste fluide.
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label(text);
+                                    });
+                                } else {
+                                    let label = match form.mode {
+                                        Mode::Open => "Déverrouiller",
+                                        Mode::Create => "Créer la base",
+                                    };
+                                    let button = egui::Button::new(
+                                        RichText::new(label).color(p.on_accent).family(theme::bold_family()),
+                                    )
+                                    .fill(p.accent);
+                                    // add_sized : toute la largeur, texte centré.
+                                    submitted |= ui.add_sized([ui.available_width(), 38.0], button).clicked();
+                                }
+                            });
+                        });
+                });
+
+                // Passer d'un mode à l'autre.
+                ui.add_space(12.0);
+                let (question, link, mode) = match form.mode {
+                    Mode::Open => ("Pas encore de base ?", "Créer une nouvelle base", Mode::Create),
+                    Mode::Create => ("Vous avez déjà une base ?", "Ouvrir une base existante", Mode::Open),
+                };
+                ui.horizontal(|ui| {
+                    let width = 340.0;
+                    ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
+                    ui.label(RichText::new(question).color(p.muted));
+                    if widgets::text_action(ui, link, link).clicked() {
+                        form.set_mode(mode);
+                    }
+                });
             });
         });
-    }));
+    });
 
     if busy.is_some() {
         return None;
@@ -208,79 +240,111 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles, busy
     }
 }
 
-/// Liste « Bases récentes » : un clic sélectionne la base, ✕ la retire de
-/// la liste (renvoie alors son chemin). Les fichiers disparus sont grisés.
-fn recent_list(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> Option<PathBuf> {
+/// Mode « ouvrir » : bases récentes (un clic choisit, ✕ retire de la liste)
+/// et lien pour choisir un autre fichier. Renvoie la base à oublier.
+fn open_section(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> Option<PathBuf> {
+    let p = theme::palette(ui);
     let mut forget = None;
-    ui.label("Bases récentes :");
 
-    for path in recent.iter() {
-        ui.horizontal(|ui| {
-            if ui.small_button("✕").on_hover_text("Retirer de la liste").clicked() {
-                forget = Some(path.to_owned());
-            }
-
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
-
-            if path.exists() {
-                let selected = form.path.as_deref().is_some_and(|p| same_path(p, path));
-                let response = ui
-                    .selectable_label(selected, name)
-                    .on_hover_text(path.display().to_string());
-                if response.clicked() {
-                    form.set_path(path.to_owned());
-                }
+    if !recent.is_empty() {
+        widgets::section_title(ui, "Bases récentes");
+        ui.add_space(4.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for path in recent.iter() {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let exists = path.exists();
+            let folder = if exists {
+                path.parent().map(|d| d.display().to_string()).unwrap_or_default()
             } else {
-                ui.add_enabled(false, egui::Label::new(format!("{name} — introuvable")))
-                    .on_disabled_hover_text(path.display().to_string());
-            }
-        });
+                "Fichier introuvable (déplacé ou supprimé)".to_owned()
+            };
+            ui.horizontal(|ui| {
+                let width = ui.available_width() - 30.0;
+                ui.allocate_ui(egui::vec2(width, 52.0), |ui| {
+                    ui.add_enabled_ui(exists, |ui| {
+                        let selected = form.path.as_deref().is_some_and(|f| same_path(f, path));
+                        let row = widgets::entry_row(ui, &name, &folder, None, selected);
+                        if row.on_hover_text(path.display().to_string()).clicked() {
+                            form.set_path(path.to_owned());
+                        }
+                    });
+                });
+                if widgets::icon_button(ui, "✕", "Retirer de la liste (le fichier n'est pas supprimé)").clicked() {
+                    forget = Some(path.to_owned());
+                }
+            });
+        }
+        ui.spacing_mut().item_spacing.y = 7.0;
+        ui.add_space(6.0);
+    }
+
+    // Fichier choisi hors de la liste.
+    let outside = form.path.as_deref().filter(|f| !recent.iter().any(|r| same_path(r, f)));
+    if let Some(path) = outside {
+        widgets::field_label(ui, "Fichier");
+        ui.add(egui::Label::new(path.display().to_string()).truncate());
+    }
+    let label = if recent.is_empty() { "Choisir un fichier .kdbx…" } else { "Ouvrir un autre fichier…" };
+    if recent.is_empty() {
+        if ui.button(label).clicked() {
+            pick_file(form);
+        }
+    } else if widgets::text_action(ui, label, "Parcourir les dossiers").clicked() {
+        pick_file(form);
+    }
+    if form.path.is_none() && !recent.is_empty() {
+        ui.label(RichText::new("Choisissez une base ci-dessus.").size(13.0).color(p.muted));
     }
     forget
 }
 
-/// Ligne « Fichier : … [Choisir…] ».
-fn file_row(ui: &mut egui::Ui, form: &mut UnlockForm) {
-    ui.label("Fichier :");
+/// Mode « créer » : emplacement du nouveau fichier.
+fn create_section(ui: &mut egui::Ui, form: &mut UnlockForm) {
+    let p = theme::palette(ui);
+    widgets::field_label(ui, "Emplacement");
     ui.horizontal(|ui| {
-        // Bouton d'abord : le chemin prend ensuite toute la largeur restante,
-        // aligné à gauche et tronqué s'il est trop long.
         if ui.button("Choisir…").clicked() {
-            let dialog = rfd::FileDialog::new().add_filter("Base KeePass", &["kdbx"]);
-            let picked = match form.mode {
-                Mode::Open => dialog.set_title("Ouvrir une base").pick_file(),
-                Mode::Create => dialog
-                    .set_title("Créer une base")
-                    .set_file_name("MaBase.kdbx")
-                    .save_file(),
-            };
-            if let Some(path) = picked {
-                form.set_path(path);
-            }
+            pick_file(form);
         }
-
-        let shown = form
-            .path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "aucun fichier choisi".to_owned());
-        ui.add(egui::Label::new(shown).truncate());
+        match &form.path {
+            Some(path) => ui.add(egui::Label::new(path.display().to_string()).truncate()),
+            None => ui.label(RichText::new("Aucun emplacement choisi").color(p.muted)),
+        };
     });
 }
 
-/// Champs mot de passe (+ confirmation en création). Renvoie `true` si
-/// l'utilisateur a validé avec la touche Entrée.
+/// Boîte de dialogue Windows : ouvrir un fichier, ou choisir où créer la base.
+fn pick_file(form: &mut UnlockForm) {
+    let dialog = rfd::FileDialog::new().add_filter("Base KeePass", &["kdbx"]);
+    let picked = match form.mode {
+        Mode::Open => dialog.set_title("Ouvrir une base").pick_file(),
+        Mode::Create => dialog.set_title("Créer une base").set_file_name("MaBase.kdbx").save_file(),
+    };
+    if let Some(path) = picked {
+        form.set_path(path);
+    }
+}
+
+/// Champs mot de passe (+ confirmation et jauge en création). Renvoie
+/// `true` si l'utilisateur a validé avec la touche Entrée.
 fn password_fields(ui: &mut egui::Ui, form: &mut UnlockForm) -> bool {
     let hidden = !form.show_password;
+    let margin = egui::vec2(10.0, 8.0);
 
-    ui.label("Mot de passe maître :");
+    ui.horizontal(|ui| {
+        widgets::field_label(ui, "Mot de passe maître");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let toggle = if form.show_password { "Masquer" } else { "Afficher" };
+            if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+                form.show_password = !form.show_password;
+            }
+        });
+    });
     let response = ui.add(
         egui::TextEdit::singleline(&mut *form.password)
             .password(hidden)
-            .desired_width(FORM_WIDTH),
+            .margin(margin)
+            .desired_width(f32::INFINITY),
     );
     if form.focus_password {
         response.request_focus();
@@ -289,15 +353,16 @@ fn password_fields(ui: &mut egui::Ui, form: &mut UnlockForm) -> bool {
     let mut last = response;
 
     if form.mode == Mode::Create {
-        ui.label("Confirmation :");
+        widgets::strength_meter(ui, crate::generator::estimate_entropy(&form.password));
+        ui.add_space(6.0);
+        widgets::field_label(ui, "Confirmation");
         last = ui.add(
             egui::TextEdit::singleline(&mut *form.confirm)
                 .password(hidden)
-                .desired_width(FORM_WIDTH),
+                .margin(margin)
+                .desired_width(f32::INFINITY),
         );
     }
-
-    ui.checkbox(&mut form.show_password, "Afficher le mot de passe");
 
     last.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
