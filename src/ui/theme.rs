@@ -128,7 +128,7 @@ fn install_fonts(ctx: &egui::Context) {
     };
     add("atkinson", include_bytes!("../../assets/polices/AtkinsonHyperlegible-Regular.ttf"));
     add("atkinson_gras", include_bytes!("../../assets/polices/AtkinsonHyperlegible-Bold.ttf"));
-    add("atkinson_mono", include_bytes!("../../assets/polices/AtkinsonHyperlegibleMono.ttf"));
+    add("atkinson_mono", include_bytes!("../../assets/polices/AtkinsonHyperlegibleMono-Regular.ttf"));
 
     // Nos polices d'abord ; celles d'egui restent derrière pour les
     // symboles et emoji qu'Atkinson ne contient pas (🔒, 🗑…).
