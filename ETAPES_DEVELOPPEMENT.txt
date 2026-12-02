@@ -103,24 +103,24 @@ emprunts mutables (&mut) entre app.rs et ui/.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 2b - Bases récentes (se souvenir des fichiers ouverts)
+ÉTAPE 2b - Bases récentes (se souvenir des fichiers ouverts)      [TERMINÉE]
 --------------------------------------------------------------------------------
 Objectif : ne plus devoir rechercher le fichier à chaque lancement.
 L'application retient les bases ouvertes ou créées ; il suffit de cliquer
 dessus puis de taper le mot de passe maître.
 
-[ ] Au démarrage, la dernière base utilisée est déjà sélectionnée et le
+[x] Au démarrage, la dernière base utilisée est déjà sélectionnée et le
     curseur est dans le champ mot de passe -> on tape le mot de passe + Entrée
-[ ] Liste « Bases récentes » sur l'écran de déverrouillage (5 maximum,
+[x] Liste « Bases récentes » sur l'écran de déverrouillage (5 maximum,
     la plus récente en haut) : un clic sélectionne le fichier
-[ ] Une base n'est ajoutée à la liste qu'après une ouverture/création
+[x] Une base n'est ajoutée à la liste qu'après une ouverture/création
     RÉUSSIE (pas après un mauvais mot de passe)
-[ ] Pas de doublon : rouvrir une base la remonte en tête de liste
-[ ] Fichier déplacé ou supprimé : affiché grisé avec « introuvable »,
+[x] Pas de doublon : rouvrir une base la remonte en tête de liste
+[x] Fichier déplacé ou supprimé : affiché grisé avec « introuvable »,
     et un bouton ✕ pour le retirer de la liste
-[ ] Bouton « Choisir… » toujours disponible pour un autre fichier
-[ ] Sauvegarde de la liste entre deux lancements : persistance d'eframe
-    (feature « persistence », fichier dans %APPDATA%\Gest MDP)
+[x] Bouton « Choisir… » toujours disponible pour un autre fichier
+[x] Sauvegarde de la liste entre deux lancements : persistance d'eframe
+    (feature « persistence », fichier %APPDATA%Gest MDPdatapp.ron)
 
 Sécurité : on ne mémorise QUE les chemins des fichiers, jamais un mot de
 passe ni aucun contenu de la base.
@@ -128,6 +128,10 @@ passe ni aucun contenu de la base.
 Tests unitaires : logique de la liste dans une structure pure
 (RecentFiles) -> ajout en tête, pas de doublon (y compris casse différente
 du chemin sous Windows), limite à 5, retrait d'un élément.
+-> 7 tests dans recent.rs (+ aller-retour RON) et 1 dans unlock.rs.
+
+À savoir : si app.ron est illisible (ex. modifié à la main avec un BOM),
+la liste repart vide et le fichier est réécrit à la fermeture.
 
 Critère de fin : je ferme l'application, je la relance, la base de test
 est déjà sélectionnée ; je tape `test` + Entrée et elle s'ouvre.
