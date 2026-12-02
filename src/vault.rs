@@ -572,6 +572,11 @@ impl Vault {
         self.db.iter_all_groups().map(|g| g.id()).find(|id| id.uuid() == uuid)
     }
 
+    /// Nom d'un groupe.
+    pub fn group_name(&self, id: GroupId) -> Option<String> {
+        self.db.group(id).map(|g| g.name.clone())
+    }
+
     /// Groupe qui contient l'entrée `id`.
     pub fn entry_group(&self, id: EntryId) -> Option<GroupId> {
         self.db.entry(id).map(|e| e.parent().id())
@@ -771,6 +776,15 @@ mod tests {
         assert_eq!(entries[1].id, mail_id);
         assert_eq!(entries[1].username, "alice@exemple.ch");
         assert_eq!(entries[0].username, "", "champ absent -> chaîne vide");
+    }
+
+    #[test]
+    fn group_name_and_entry_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, internet_id, mail_id) = sample(dir.path());
+        assert_eq!(vault.entry_group(mail_id), Some(internet_id));
+        assert_eq!(vault.group_name(internet_id).as_deref(), Some("Internet"));
+        assert_eq!(vault.group_name(GroupId::new()), None);
     }
 
     #[test]

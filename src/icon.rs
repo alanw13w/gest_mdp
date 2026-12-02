@@ -1,14 +1,15 @@
 //! Icône de l'application (fenêtre et barre des tâches), dessinée par le
 //! code : pas de fichier image à embarquer ni de dépendance en plus.
 //!
-//! Un cadenas blanc sur un carré bleu aux coins arrondis. Chaque pixel est
+//! Un cadenas laiton sur un carré ardoise aux coins arrondis. Chaque pixel est
 //! échantillonné 4 × 4 fois pour lisser les bords (anticrénelage).
 
 use eframe::egui::IconData;
 
-/// Couleur de fond (bleu) et du cadenas (blanc), en RGB.
-const BACKGROUND: [u8; 3] = [37, 99, 235];
-const LOCK: [u8; 3] = [255, 255, 255];
+/// Couleurs de l'identité visuelle (voir ui/theme.rs) : cadenas laiton
+/// sur fond ardoise.
+const BACKGROUND: [u8; 3] = [0x1F, 0x31, 0x34];
+const LOCK: [u8; 3] = [0xD9, 0xAE, 0x52];
 
 /// Ce qui se trouve au point (x, y), coordonnées de 0 à 1 (y vers le bas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

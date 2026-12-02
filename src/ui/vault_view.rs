@@ -1,8 +1,8 @@
 //! Vue principale d'une base ouverte :
 //!
 //! ```text
-//! | Enregistrer | Verrouiller |                     <- barre du haut
-//! | Groupes (arbre) | Entrées du groupe | Détail / Éditeur |
+//! | 🔒 base.kdbx ●    [ Rechercher…        ]   Enregistrer  Verrouiller  ☰ |
+//! | Groupes (arbre)  | Entrées du groupe     | Détail / Éditeur            |
 //! ```
 //!
 //! La sélection (groupe, entrée) est mémorisée par identifiant dans
@@ -11,13 +11,14 @@
 //! que `app.rs` exécute.
 
 use chrono::{Local, NaiveDateTime, TimeZone, Utc};
-use eframe::egui;
+use eframe::egui::{self, RichText};
 use zeroize::Zeroizing;
 
 use super::dialogs::{self, Dialog, DialogResult};
 use super::entry_editor::{self, EditTarget, EditorOutcome, EntryEditor};
+use super::{theme, widgets};
 use crate::generator::GeneratorOptions;
-use crate::vault::{EntryDetails, EntryFields, EntryId, EntrySummary, GroupId, GroupNode, Vault};
+use crate::vault::{EntryDetails, EntryFields, EntryId, GroupId, GroupNode, Vault};
 
 #[derive(Default)]
 pub struct VaultViewState {
@@ -227,110 +228,84 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         }
     }
     shortcuts_window(ui, &mut state.show_shortcuts);
+    let p = theme::palette(ui);
+    let ctx = TreeContext { root, bin, vault };
 
-    egui::Panel::top("barre").show(ui, |ui| {
-        ui.add_enabled_ui(!editing, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Enregistrer").on_hover_text("Ctrl+S").clicked() {
-                    action = Some(VaultAction::Save);
-                }
-                if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
-                    action = Some(VaultAction::Lock);
-                }
-                ui.separator();
-                ui.weak(vault.path().display().to_string());
-                // À droite : aide des raccourcis et thème clair / sombre.
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    egui::widgets::global_theme_preference_buttons(ui);
-                    if ui.button("Raccourcis").on_hover_text("F1").clicked() {
-                        state.show_shortcuts = !state.show_shortcuts;
-                    }
-                });
-            });
-        });
-    });
-
-    egui::Panel::left("groupes")
-        .resizable(true)
-        .default_size(220.0)
-        .min_size(160.0)
+    // --- Barre du haut : la base, la recherche au centre, les actions ------
+    egui::Panel::top("barre")
+        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(16, 10)))
         .show(ui, |ui| {
             ui.add_enabled_ui(!editing, |ui| {
-                ui.heading("Groupes");
-                ui.weak("Clic droit : nouveau, renommer, supprimer");
-                ui.add_space(4.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let ctx = TreeContext { root, bin, vault };
-                    group_tree(ui, &vault.group_tree(), state, &ctx);
+                ui.horizontal(|ui| {
+                    if let Some(a) = top_bar(ui, state, vault) {
+                        action = Some(a);
+                    }
                 });
             });
         });
 
-    egui::Panel::right("detail")
+    // --- Barre latérale : les groupes ---------------------------------------
+    egui::Panel::left("groupes")
         .resizable(true)
-        .default_size(340.0)
-        .min_size(300.0)
+        .default_size(230.0)
+        .min_size(170.0)
+        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(10, 14)))
         .show(ui, |ui| {
-            if let Some(editor) = &mut state.editor {
-                match entry_editor::show(ui, editor, &mut state.generator) {
-                    Some(EditorOutcome::Save(target, fields)) => {
-                        action = Some(VaultAction::SaveEntry(target, fields));
-                    }
-                    Some(EditorOutcome::Cancel) => state.editor = None,
-                    None => {}
-                }
-                return;
-            }
-
-            ui.heading("Détail");
-            ui.add_space(4.0);
-            let selected = state.selected_entry.and_then(|id| Some((id, vault.entry_details(id)?)));
-            match selected {
-                Some((id, details)) => {
-                    ui.horizontal(|ui| {
-                        if ui.button("Modifier").clicked() {
-                            state.editor = Some(EntryEditor::edit(id, &details));
-                        }
-                        if ui.button("Supprimer").clicked() {
-                            let permanent = vault.entry_group(id).is_some_and(|g| vault.deletes_permanently(g));
-                            state.open_dialog(Dialog::DeleteEntry { id, title: details.title.clone(), permanent });
+            ui.add_enabled_ui(!editing, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    widgets::section_title(ui, "Groupes");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let parent = state.current_group(root);
+                        if widgets::icon_button(ui, "+", "Nouveau groupe dans le groupe affiché").clicked() {
+                            state.open_dialog(Dialog::NewGroup { parent, name: String::new() });
                         }
                     });
-                    ui.add_space(6.0);
-                    if let Some(a) = entry_details(ui, &details, &mut state.show_password) {
-                        action = Some(a);
-                    }
-                }
-                None => {
-                    ui.weak("Sélectionnez une entrée.");
-                }
-            }
-        });
-
-    egui::CentralPanel::default().show(ui, |ui| {
-        ui.add_enabled_ui(!editing, |ui| {
-            search_bar(ui, state);
-            ui.add_space(6.0);
-
-            if state.is_searching() {
-                let results = vault.search(&state.search);
-                ui.heading(format!("Résultats ({})", results.len()));
-                let rows = results.iter().map(|r| (&r.entry, Some(r.group_name.as_str())));
-                entry_table(ui, rows, true, state, "Aucune entrée ne correspond à la recherche.");
-            } else {
-                let group = state.current_group(root);
-                ui.horizontal(|ui| {
-                    ui.heading("Entrées");
-                    if ui.button("+ Nouvelle entrée").clicked() {
-                        state.editor = Some(EntryEditor::new_entry(group));
-                    }
                 });
-                let entries = vault.entries_in(group);
-                let rows = entries.iter().map(|e| (e, None));
-                entry_table(ui, rows, false, state, "Ce groupe ne contient aucune entrée.");
-            }
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    group_tree(ui, &vault.group_tree(), 0, state, &ctx);
+                });
+            });
         });
-    });
+
+    // --- À droite : détail de l'entrée, ou éditeur ---------------------------
+    egui::Panel::right("detail")
+        .resizable(true)
+        .default_size(380.0)
+        .min_size(320.0)
+        .frame(egui::Frame::new().fill(p.base).inner_margin(egui::Margin::symmetric(20, 18)))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                if let Some(editor) = &mut state.editor {
+                    match entry_editor::show(ui, editor, &mut state.generator) {
+                        Some(EditorOutcome::Save(target, fields)) => {
+                            action = Some(VaultAction::SaveEntry(target, fields));
+                        }
+                        Some(EditorOutcome::Cancel) => state.editor = None,
+                        None => {}
+                    }
+                    return;
+                }
+                let selected = state.selected_entry.and_then(|id| Some((id, vault.entry_details(id)?)));
+                match selected {
+                    Some((id, details)) => {
+                        if let Some(a) = entry_details(ui, state, vault, id, &details) {
+                            action = Some(a);
+                        }
+                    }
+                    None => empty_state(ui, "Aucune entrée sélectionnée", "Choisissez une entrée dans la liste pour voir son mot de passe."),
+                }
+            });
+        });
+
+    // --- Au centre : les entrées du groupe ou les résultats ------------------
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(p.base).inner_margin(egui::Margin::symmetric(20, 18)))
+        .show(ui, |ui| {
+            ui.add_enabled_ui(!editing, |ui| entry_list(ui, state, &ctx));
+        });
 
     if let Some(dialog) = &mut state.dialog {
         match dialogs::show(ui, dialog, &mut state.dialog_ui) {
@@ -395,29 +370,66 @@ fn shortcuts_window(ui: &mut egui::Ui, open: &mut bool) {
         });
 }
 
+/// Barre du haut : nom de la base (et point laiton si modifiée), recherche
+/// au centre, actions à droite, menu ☰ pour le reste.
+fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Option<VaultAction> {
+    let p = theme::palette(ui);
+    let mut action = None;
+
+    widgets::app_logo(ui, 24.0);
+    let name = vault.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    ui.label(RichText::new(name).family(theme::bold_family()).size(16.0))
+        .on_hover_text(vault.path().display().to_string());
+    if vault.is_dirty() {
+        ui.label(RichText::new("●").color(p.accent)).on_hover_text("Modifications non enregistrées");
+    }
+
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.menu_button("Options", |ui| {
+            if ui.button("Raccourcis clavier      F1").clicked() {
+                state.show_shortcuts = !state.show_shortcuts;
+                ui.close();
+            }
+            ui.separator();
+            widgets::field_label(ui, "Thème");
+            egui::widgets::global_theme_preference_buttons(ui);
+        });
+        if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
+            action = Some(VaultAction::Lock);
+        }
+        let save = if vault.is_dirty() { widgets::primary_button(ui, "Enregistrer") } else { ui.button("Enregistrer") };
+        if save.on_hover_text("Ctrl+S").clicked() {
+            action = Some(VaultAction::Save);
+        }
+        ui.add_space(16.0);
+        // La recherche prend la place restante, au centre.
+        search_field(ui, state);
+    });
+    action
+}
+
 /// Champ de recherche. Ctrl+F y place le curseur, Échap l'efface.
-fn search_bar(ui: &mut egui::Ui, state: &mut VaultViewState) {
+fn search_field(ui: &mut egui::Ui, state: &mut VaultViewState) {
     let id = search_field_id();
     // Pendant l'édition ou dans un dialogue, Ctrl+F ne doit pas voler le
     // curseur au champ en cours de saisie.
     if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         ui.memory_mut(|m| m.request_focus(id));
     }
-
-    ui.horizontal(|ui| {
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut state.search)
-                .id(id)
-                .hint_text("Rechercher (Ctrl+F)")
-                .desired_width(ui.available_width() - 40.0),
-        );
-        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            state.clear_search();
-        }
-        if state.is_searching() && ui.small_button("✕").on_hover_text("Effacer la recherche").clicked() {
-            state.clear_search();
-        }
-    });
+    if state.is_searching() && widgets::icon_button(ui, "✕", "Effacer la recherche").clicked() {
+        state.clear_search();
+    }
+    let width = ui.available_width().min(460.0);
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut state.search)
+            .id(id)
+            .hint_text("🔍  Rechercher dans toutes les entrées   (Ctrl+F)")
+            .margin(egui::vec2(10.0, 6.0))
+            .desired_width(width),
+    );
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.clear_search();
+    }
 }
 
 /// Informations communes à tout l'arbre.
@@ -428,167 +440,258 @@ struct TreeContext<'a> {
 }
 
 /// Arbre des groupes, dessiné récursivement. Les groupes ayant des
-/// sous-groupes sont repliables (ouverts par défaut). Clic droit = menu.
-fn group_tree(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
-    let selected = state.current_group(ctx.root) == node.id;
-    let name = if node.name.is_empty() { "(racine)" } else { node.name.as_str() };
-    let icon = if Some(node.id) == ctx.bin { "🗑 " } else { "" };
-    let label = format!("{icon}{name} ({})", node.entry_count);
+/// sous-groupes se replient avec la flèche (ouverts par défaut, état
+/// mémorisé). Clic droit : menu du groupe.
+fn group_tree(ui: &mut egui::Ui, node: &GroupNode, depth: usize, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
+    let open_id = egui::Id::unique(("groupe_ouvert", node.id));
+    let has_children = !node.children.is_empty();
+    let open = has_children && ui.ctx().data_mut(|d| *d.get_persisted_mut_or(open_id, true));
 
-    let group_label = |ui: &mut egui::Ui, state: &mut VaultViewState| {
-        let response = ui.selectable_label(selected, label.clone());
-        if response.clicked() {
-            state.select_group(node.id);
+    let row = widgets::group_row(
+        ui,
+        widgets::GroupRow {
+            name: &node.name,
+            count: node.entry_count,
+            depth,
+            selected: state.current_group(ctx.root) == node.id,
+            icon: (Some(node.id) == ctx.bin).then_some("🗑"),
+            expanded: has_children.then_some(open),
+        },
+    );
+    if row.toggled {
+        ui.ctx().data_mut(|d| *d.get_persisted_mut_or(open_id, true) = !open);
+    } else if row.row.clicked() {
+        state.select_group(node.id);
+        state.clear_search();
+    }
+    row.row.context_menu(|ui| group_menu(ui, node.id, &node.name, state, ctx));
+
+    if open {
+        for child in &node.children {
+            group_tree(ui, child, depth + 1, state, ctx);
         }
-        response.context_menu(|ui| group_menu(ui, node, state, ctx));
-    };
-
-    if node.children.is_empty() {
-        ui.horizontal(|ui| {
-            // Décalage pour s'aligner avec les groupes qui ont une flèche.
-            ui.add_space(ui.spacing().indent);
-            group_label(ui, state);
-        });
-    } else {
-        let id = ui.make_persistent_id(node.id);
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| group_label(ui, state))
-            .body(|ui| {
-                for child in &node.children {
-                    group_tree(ui, child, state, ctx);
-                }
-            });
     }
 }
 
-/// Menu contextuel (clic droit) d'un groupe.
-fn group_menu(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
+/// Menu d'un groupe (clic droit dans l'arbre, ou bouton ⋯ de la liste).
+fn group_menu(ui: &mut egui::Ui, id: GroupId, name: &str, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
     if ui.button("Nouveau sous-groupe…").clicked() {
-        state.open_dialog(Dialog::NewGroup { parent: node.id, name: String::new() });
+        state.open_dialog(Dialog::NewGroup { parent: id, name: String::new() });
+        ui.close();
     }
     if ui.button("Renommer…").clicked() {
-        state.open_dialog(Dialog::RenameGroup { id: node.id, name: node.name.clone() });
+        state.open_dialog(Dialog::RenameGroup { id, name: name.to_owned() });
+        ui.close();
     }
-    if node.id != ctx.root && ui.button("Supprimer…").clicked() {
-        let permanent = ctx.vault.group_deletion_is_permanent(node.id);
-        state.open_dialog(Dialog::DeleteGroup { id: node.id, name: node.name.clone(), permanent });
-    }
-    if Some(node.id) == ctx.bin {
-        ui.separator();
+    if Some(id) == ctx.bin {
         if ui.button("Vider la corbeille…").clicked() {
             state.open_dialog(Dialog::EmptyRecycleBin);
+            ui.close();
+        }
+    }
+    if id != ctx.root {
+        ui.separator();
+        let p = theme::palette(ui);
+        if ui.button(RichText::new("Supprimer le groupe…").color(p.danger)).clicked() {
+            let permanent = ctx.vault.group_deletion_is_permanent(id);
+            state.open_dialog(Dialog::DeleteGroup { id, name: name.to_owned(), permanent });
+            ui.close();
         }
     }
 }
 
-/// Tableau d'entrées : titre + utilisateur (+ groupe pendant une
-/// recherche). Un clic sur le titre sélectionne l'entrée.
-fn entry_table<'a>(
-    ui: &mut egui::Ui,
-    rows: impl ExactSizeIterator<Item = (&'a EntrySummary, Option<&'a str>)>,
-    show_group: bool,
-    state: &mut VaultViewState,
-    empty_message: &str,
-) {
-    if rows.len() == 0 {
-        ui.weak(empty_message);
+/// Liste centrale : en-tête (groupe ou recherche), puis une ligne par entrée.
+fn entry_list(ui: &mut egui::Ui, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
+    let p = theme::palette(ui);
+    let vault = ctx.vault;
+
+    if state.is_searching() {
+        let results = vault.search(&state.search);
+        ui.label(RichText::new("Résultats").text_style(theme::title_style()));
+        ui.label(RichText::new(entry_count_text(results.len())).color(p.muted));
+        ui.add_space(10.0);
+        if results.is_empty() {
+            let detail = format!("Aucun titre, utilisateur ni site ne contient « {} ».", state.search.trim());
+            empty_state(ui, "Aucune entrée trouvée", &detail);
+            return;
+        }
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for r in &results {
+                let e = &r.entry;
+                let selected = state.selected_entry == Some(e.id);
+                if widgets::entry_row(ui, &e.title, &e.username, Some(&r.group_name), selected).clicked() {
+                    state.select_entry(e.id);
+                }
+            }
+        });
         return;
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        egui::Grid::new("entrees")
-            .num_columns(if show_group { 3 } else { 2 })
-            .striped(true)
-            .spacing([16.0, 6.0])
-            .show(ui, |ui| {
-                ui.strong("Titre");
-                ui.strong("Utilisateur");
-                if show_group {
-                    ui.strong("Groupe");
-                }
-                ui.end_row();
 
-                for (entry, group) in rows {
-                    let selected = state.selected_entry == Some(entry.id);
-                    let title = if entry.title.is_empty() { "(sans titre)" } else { entry.title.as_str() };
-                    if ui.selectable_label(selected, title).clicked() {
-                        state.select_entry(entry.id);
-                    }
-                    ui.label(&entry.username);
-                    if let Some(group) = group {
-                        ui.weak(group);
-                    }
-                    ui.end_row();
-                }
-            });
+    let group = state.current_group(ctx.root);
+    let name = vault.group_name(group).unwrap_or_default();
+    let entries = vault.entries_in(group);
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            let shown = if name.is_empty() { "(racine)" } else { name.as_str() };
+            ui.label(RichText::new(shown).text_style(theme::title_style()));
+            ui.label(RichText::new(entry_count_text(entries.len())).color(p.muted));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.menu_button(RichText::new("⋯").size(18.0), |ui| group_menu(ui, group, &name, state, ctx))
+                .response
+                .on_hover_text("Groupe : nouveau sous-groupe, renommer, supprimer");
+            if widgets::primary_button(ui, "+  Nouvelle entrée").on_hover_text("Ctrl+N").clicked() {
+                state.editor = Some(EntryEditor::new_entry(group));
+            }
+        });
+    });
+    ui.add_space(10.0);
+
+    if entries.is_empty() {
+        empty_state(ui, "Ce groupe est vide", "Ajoutez une entrée avec « Nouvelle entrée », ou choisissez un autre groupe.");
+        return;
+    }
+    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for e in &entries {
+            let selected = state.selected_entry == Some(e.id);
+            if widgets::entry_row(ui, &e.title, &e.username, None, selected).clicked() {
+                state.select_entry(e.id);
+            }
+        }
     });
 }
 
-/// Panneau de détail d'une entrée. Renvoie une action de copie si
-/// l'utilisateur clique sur un bouton « Copier ».
-fn entry_details(ui: &mut egui::Ui, d: &EntryDetails, show_password: &mut bool) -> Option<VaultAction> {
+/// « 1 entrée », « 3 entrées », « Aucune entrée ».
+fn entry_count_text(n: usize) -> String {
+    match n {
+        0 => "Aucune entrée".to_owned(),
+        1 => "1 entrée".to_owned(),
+        n => format!("{n} entrées"),
+    }
+}
+
+/// Message centré quand il n'y a rien à afficher.
+fn empty_state(ui: &mut egui::Ui, title: &str, detail: &str) {
+    let p = theme::palette(ui);
+    ui.add_space(40.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(title).family(theme::bold_family()).size(16.0));
+        ui.add_space(2.0);
+        ui.label(RichText::new(detail).color(p.muted));
+    });
+}
+
+/// Panneau de détail d'une entrée : en-tête, puis une carte par champ.
+fn entry_details(
+    ui: &mut egui::Ui,
+    state: &mut VaultViewState,
+    vault: &Vault,
+    id: EntryId,
+    d: &EntryDetails,
+) -> Option<VaultAction> {
+    let p = theme::palette(ui);
     let mut action = None;
 
-    egui::Grid::new("detail_entree")
-        .num_columns(2)
-        .spacing([12.0, 8.0])
-        .show(ui, |ui| {
-            ui.weak("Titre");
-            ui.strong(&d.title);
-            ui.end_row();
+    // En-tête : pastille, titre, groupe.
+    ui.horizontal(|ui| {
+        widgets::tile(ui, &d.title, 48.0);
+        ui.vertical(|ui| {
+            let title = if d.title.is_empty() { "(sans titre)" } else { d.title.as_str() };
+            ui.add(egui::Label::new(RichText::new(title).text_style(theme::title_style())).wrap());
+            if let Some(group) = vault.entry_group(id).and_then(|g| vault.group_name(g)) {
+                ui.label(RichText::new(format!("Dans {group}")).color(p.muted));
+            }
+        });
+    });
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if ui.button("Modifier").clicked() {
+            state.editor = Some(EntryEditor::edit(id, d));
+        }
+        if widgets::danger_button(ui, "Supprimer").clicked() {
+            let permanent = vault.entry_group(id).is_some_and(|g| vault.deletes_permanently(g));
+            state.open_dialog(Dialog::DeleteEntry { id, title: d.title.clone(), permanent });
+        }
+    });
+    ui.add_space(14.0);
 
-            ui.weak("Utilisateur");
-            ui.horizontal(|ui| {
-                ui.label(&d.username);
-                if !d.username.is_empty() && ui.small_button("Copier").clicked() {
+    // Les champs, regroupés dans une carte.
+    egui::Frame::new()
+        .fill(p.surface)
+        .stroke(egui::Stroke::new(1.0, p.border))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+
+            field(ui, "Utilisateur", |ui| {
+                if !d.username.is_empty() && widgets::text_action(ui, "Copier", "Copier l'utilisateur   Ctrl+B").clicked() {
                     action = Some(VaultAction::CopyToClipboard(Zeroizing::new(d.username.clone())));
                 }
-            });
-            ui.end_row();
-
-            ui.weak("Mot de passe");
-            ui.horizontal(|ui| {
-                if *show_password {
-                    ui.monospace(d.password.as_str());
+            }, |ui| {
+                if d.username.is_empty() {
+                    ui.label(RichText::new("Non renseigné").color(p.muted));
                 } else {
-                    ui.monospace(MASK);
+                    ui.add(egui::Label::new(&d.username).wrap());
                 }
-                let toggle = if *show_password { "Masquer" } else { "Afficher" };
-                if ui.small_button(toggle).clicked() {
-                    *show_password = !*show_password;
-                }
-                if ui.small_button("Copier").clicked() {
+            });
+            ui.separator();
+
+            // Copie de la valeur : les deux closures ci-dessous ne peuvent pas
+            // emprunter `state.show_password` en même temps (l'une le modifie).
+            let revealed = state.show_password;
+            field(ui, "Mot de passe", |ui| {
+                // Disposition de droite à gauche : « Copier » est le plus à droite.
+                if widgets::text_action(ui, "Copier", "Copier le mot de passe   Ctrl+C").clicked() {
                     action = Some(VaultAction::CopyToClipboard(d.password.clone()));
                 }
-            });
-            ui.end_row();
+                let toggle = if state.show_password { "Masquer" } else { "Afficher" };
+                if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+                    state.show_password = !state.show_password;
+                }
+            }, |ui| widgets::password_value(ui, &d.password, revealed));
 
-            ui.weak("URL");
-            if d.url.starts_with("http://") || d.url.starts_with("https://") {
-                ui.hyperlink(&d.url);
-            } else {
-                ui.label(&d.url);
+            if !d.url.is_empty() {
+                ui.separator();
+                field(ui, "Site", |_| {}, |ui| {
+                    if d.url.starts_with("http://") || d.url.starts_with("https://") {
+                        ui.hyperlink_to(&d.url, &d.url).on_hover_text("Ouvrir dans le navigateur");
+                    } else {
+                        ui.add(egui::Label::new(&d.url).wrap());
+                    }
+                });
             }
-            ui.end_row();
-
-            ui.weak("Modifiée le");
-            ui.label(d.modified.map(format_local).unwrap_or_default());
-            ui.end_row();
+            if !d.notes.is_empty() {
+                ui.separator();
+                field(ui, "Notes", |_| {}, |ui| {
+                    ui.add(egui::Label::new(&d.notes).wrap());
+                });
+            }
         });
 
-    if !d.notes.is_empty() {
+    if let Some(modified) = d.modified {
         ui.add_space(8.0);
-        ui.weak("Notes");
-        ui.label(&d.notes);
+        ui.label(RichText::new(format!("Modifiée le {}", format_local(modified))).size(13.0).color(p.muted));
     }
-
     action
+}
+
+/// Un champ de la carte : libellé discret et boutons à droite, valeur dessous.
+fn field(ui: &mut egui::Ui, label: &str, buttons: impl FnOnce(&mut egui::Ui), value: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        widgets::field_label(ui, label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+    });
+    value(ui);
 }
 
 /// Les dates KeePass sont en UTC : on les affiche en heure locale.
 fn format_local(utc: NaiveDateTime) -> String {
     Utc.from_utc_datetime(&utc)
         .with_timezone(&Local)
-        .format("%d.%m.%Y %H:%M")
+        .format("%d.%m.%Y à %H:%M")
         .to_string()
 }
 

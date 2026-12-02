@@ -196,6 +196,7 @@ fn visuals(theme: Theme, p: &Palette) -> Visuals {
 // Contraste (WCAG 2) : vérifié par les tests pour les deux thèmes.
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
 /// Luminance relative d'une couleur (formule WCAG).
 fn luminance(c: Color32) -> f64 {
     let channel = |v: u8| {
@@ -205,6 +206,7 @@ fn luminance(c: Color32) -> f64 {
     0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
 }
 
+#[cfg(test)]
 /// Rapport de contraste entre deux couleurs, de 1 (aucun) à 21 (noir/blanc).
 pub fn contrast(a: Color32, b: Color32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
