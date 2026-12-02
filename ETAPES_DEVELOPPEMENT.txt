@@ -239,6 +239,14 @@ Limites connues :
 - l'historique n'est pas raccourci (KeePassXC le limite à 10 versions
   et fera le ménage lui-même à son prochain enregistrement).
 
+Revue de code (/code-review) après l'étape 5 : 7 points relevés.
+Corrigés (avec tests) : sélection d'un groupe disparu, groupe contenant
+la corbeille impossible à supprimer, référence à une corbeille effacée,
+titre « nettoyé » qui créait un historique inutile / entrée sans titre
+non modifiable, Ctrl+F actif pendant l'édition, curseur perdu après une
+saisie refusée. Reste : perte des modifications non enregistrées en
+verrouillant / fermant -> c'est l'étape 6.
+
 Critère de fin : je modifie une entrée créée par KeePassXC, j'enregistre,
 je rouvre dans KeePassXC : la modification est là et rien d'autre n'a
 disparu.
