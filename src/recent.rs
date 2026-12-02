@@ -49,7 +49,7 @@ impl RecentFiles {
 ///
 /// Sous Windows, les chemins ne tiennent pas compte de la casse et acceptent
 /// `/` comme `\` : `C:\Bases\Perso.kdbx` == `c:/bases/perso.KDBX`.
-fn same_path(a: &Path, b: &Path) -> bool {
+pub fn same_path(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         normalize_windows(a) == normalize_windows(b)
     } else {

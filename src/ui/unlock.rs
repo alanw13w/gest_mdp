@@ -6,9 +6,11 @@
 //! `show` ne fait que dessiner et appeler cette logique.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
+
+use crate::recent::{RecentFiles, same_path};
 
 /// Ouvrir une base existante ou en créer une nouvelle.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -36,9 +38,21 @@ pub struct UnlockForm {
 pub enum UnlockAction {
     Open { path: PathBuf, password: Zeroizing<String> },
     Create { path: PathBuf, password: Zeroizing<String> },
+    /// Retirer une base de la liste des bases récentes.
+    Forget(PathBuf),
 }
 
 impl UnlockForm {
+    /// Formulaire d'ouverture avec `path` déjà choisi (typiquement la
+    /// dernière base utilisée) : il ne reste qu'à taper le mot de passe.
+    pub fn preselected(path: Option<&Path>) -> Self {
+        let mut form = Self::default();
+        if let Some(path) = path {
+            form.set_path(path.to_owned());
+        }
+        form
+    }
+
     /// Change de mode en repartant d'un formulaire vierge.
     pub fn set_mode(&mut self, mode: Mode) {
         if self.mode != mode {
@@ -120,8 +134,9 @@ use eframe::egui;
 
 const FORM_WIDTH: f32 = 380.0;
 
-pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm) -> Option<UnlockAction> {
+pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> Option<UnlockAction> {
     let mut submitted = false;
+    let mut forget = None;
 
     ui.vertical_centered(|ui| {
         ui.add_space(40.0);
@@ -141,6 +156,10 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm) -> Option<UnlockAction> {
 
         ui.allocate_ui(egui::vec2(FORM_WIDTH, 0.0), |ui| {
             ui.vertical(|ui| {
+                if form.mode == Mode::Open && !recent.is_empty() {
+                    forget = recent_list(ui, form, recent);
+                    ui.add_space(8.0);
+                }
                 file_row(ui, form);
                 ui.add_space(8.0);
                 submitted |= password_fields(ui, form);
@@ -160,6 +179,9 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm) -> Option<UnlockAction> {
         });
     });
 
+    if let Some(path) = forget {
+        return Some(UnlockAction::Forget(path));
+    }
     if !submitted {
         return None;
     }
@@ -170,6 +192,40 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm) -> Option<UnlockAction> {
             None
         }
     }
+}
+
+/// Liste « Bases récentes » : un clic sélectionne la base, ✕ la retire de
+/// la liste (renvoie alors son chemin). Les fichiers disparus sont grisés.
+fn recent_list(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) -> Option<PathBuf> {
+    let mut forget = None;
+    ui.label("Bases récentes :");
+
+    for path in recent.iter() {
+        ui.horizontal(|ui| {
+            if ui.small_button("✕").on_hover_text("Retirer de la liste").clicked() {
+                forget = Some(path.to_owned());
+            }
+
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+
+            if path.exists() {
+                let selected = form.path.as_deref().is_some_and(|p| same_path(p, path));
+                let response = ui
+                    .selectable_label(selected, name)
+                    .on_hover_text(path.display().to_string());
+                if response.clicked() {
+                    form.set_path(path.to_owned());
+                }
+            } else {
+                ui.add_enabled(false, egui::Label::new(format!("{name} — introuvable")))
+                    .on_disabled_hover_text(path.display().to_string());
+            }
+        });
+    }
+    forget
 }
 
 /// Ligne « Fichier : … [Choisir…] ».
@@ -305,6 +361,17 @@ mod tests {
         f.set_mode(Mode::Create);
         assert_eq!(f.mode, Mode::Create);
         assert!(f.path.is_none() && f.password.is_empty() && f.error.is_none());
+    }
+
+    #[test]
+    fn preselected_form_has_path_and_focuses_password() {
+        let f = UnlockForm::preselected(Some(Path::new("a.kdbx")));
+        assert_eq!(f.mode, Mode::Open);
+        assert_eq!(f.path, Some(PathBuf::from("a.kdbx")));
+        assert!(f.focus_password);
+
+        let f = UnlockForm::preselected(None);
+        assert!(f.path.is_none() && !f.focus_password);
     }
 
     #[test]
