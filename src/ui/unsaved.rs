@@ -59,10 +59,10 @@ pub fn show(ctx: &egui::Context, pending: PendingExit, error: Option<&str>) -> O
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if ui.button("Enregistrer").clicked() {
+            if super::widgets::primary_button(ui, "Enregistrer").clicked() {
                 choice = Some(Choice::Save);
             }
-            if ui.button("Ne pas enregistrer").clicked() {
+            if super::widgets::danger_button(ui, "Ne pas enregistrer").clicked() {
                 choice = Some(Choice::Discard);
             }
             if ui.button("Annuler").clicked() {

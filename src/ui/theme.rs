@@ -185,6 +185,11 @@ fn visuals(theme: Theme, p: &Palette) -> Visuals {
         state.corner_radius = radius;
         state.expansion = 0.0;
     }
+    // `bg_fill` sert aux cases à cocher, boutons radio et curseurs : la
+    // couleur des bordures les rend visibles sur les surfaces comme sur les
+    // menus (les boutons, eux, utilisent `weak_bg_fill`).
+    w.inactive.bg_fill = p.border;
+    w.hovered.bg_fill = p.border;
     w.inactive.bg_stroke = Stroke::new(1.0, p.border);
     w.hovered.bg_stroke = Stroke::new(1.0, p.muted);
     w.active.bg_stroke = Stroke::new(1.0, p.accent);

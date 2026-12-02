@@ -267,6 +267,17 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
     )
 }
 
+/// Bouton qui CONFIRME une action destructrice (fond rouge plein).
+pub fn danger_filled_button(ui: &mut egui::Ui, text: &str) -> Response {
+    let p = theme::palette(ui);
+    let fg = if ui.visuals().dark_mode { p.base } else { Color32::WHITE };
+    ui.add(
+        egui::Button::new(RichText::new(text).color(fg).family(theme::bold_family()))
+            .fill(p.danger)
+            .stroke(Stroke::NONE),
+    )
+}
+
 /// Bouton d'une action destructrice (texte rouge, sans fond).
 pub fn danger_button(ui: &mut egui::Ui, text: &str) -> Response {
     let p = theme::palette(ui);

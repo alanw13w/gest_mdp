@@ -393,7 +393,17 @@ fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opti
             }
             ui.separator();
             widgets::field_label(ui, "Thème");
-            egui::widgets::global_theme_preference_buttons(ui);
+            // Choix écrits plutôt que les emoji d'egui (💻 🌙 🌞).
+            let current = ui.ctx().options(|o| o.theme_preference);
+            for (pref, label) in [
+                (egui::ThemePreference::System, "Comme le système"),
+                (egui::ThemePreference::Light, "Clair"),
+                (egui::ThemePreference::Dark, "Sombre"),
+            ] {
+                if ui.radio(current == pref, label).clicked() {
+                    ui.ctx().set_theme(pref);
+                }
+            }
         });
         if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
             action = Some(VaultAction::Lock);
