@@ -1,0 +1,6 @@
+# Windows (MSVC) : le runtime C de Microsoft est intégré dans l'exécutable
+# (« CRT statique »). Sans ça, gest_mdp.exe dépend de VCRUNTIME140.dll,
+# qui n'est présent que si le « Visual C++ Redistributable » est installé :
+# l'application refuserait de démarrer sur certains PC.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
