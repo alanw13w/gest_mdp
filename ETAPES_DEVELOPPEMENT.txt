@@ -34,25 +34,33 @@ Notions Rust : modules (mod / pub), Cargo.toml, crates, trait eframe::App.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 1 - Couche données : ouvrir, créer, enregistrer un .kdbx
+ÉTAPE 1 - Couche données : ouvrir, créer, enregistrer un .kdbx    [TERMINÉE]
 --------------------------------------------------------------------------------
 Objectif : vault.rs fonctionne, prouvé par des tests, sans aucune interface.
 
-[ ] Lire la doc de la bibliothèque (docs.rs/keepass/0.18) : comment construire
+[x] Lire la doc de la bibliothèque (docs.rs/keepass/0.18) : comment construire
     la clé (DatabaseKey + mot de passe), ouvrir, créer, sauvegarder.
-[ ] Vault::open    : ouvrir le fichier, déchiffrer avec le mot de passe.
-[ ] Vault::create  : nouvelle base KDBX4 vide (groupe racine), puis save().
-[ ] Vault::save    : écriture SÛRE, en 3 temps :
+[x] Vault::open    : ouvrir le fichier, déchiffrer avec le mot de passe.
+[x] Vault::create  : nouvelle base KDBX4 vide (groupe racine), puis save().
+    Argon2id 64 Mio / 10 passes (~0,25 s). Le défaut de la bibliothèque
+    (1 Gio / 50 passes) était bien trop lent.
+[x] Vault::save    : écriture SÛRE, en 3 temps :
       1. écrire dans « base.kdbx.tmp »
       2. copier l'ancien fichier en « base.kdbx.bak »
       3. renommer .tmp -> .kdbx (remplacement quasi atomique)
     => si l'appli plante pendant l'écriture, l'original reste intact.
-[ ] Distinguer les erreurs pour l'utilisateur : mot de passe incorrect /
+[x] Distinguer les erreurs pour l'utilisateur : mot de passe incorrect /
     fichier introuvable / fichier corrompu ou format non supporté.
-[ ] Tests unitaires (cargo test), dans un dossier temporaire :
+    (type VaultError, messages en français)
+[x] Tests unitaires (cargo test), dans un dossier temporaire :
       - créer -> enregistrer -> rouvrir : la base est identique
       - mauvais mot de passe -> erreur « mot de passe incorrect »
-      - ouvrir une base créée par KeePassXC (fichier de test fourni)
+      - ouvrir une base créée par KeePassXC (tests/donnees/keepassxc.kdbx)
+[x] Vérification inverse : base créée par Gest MDP ouverte avec
+    keepassxc-cli (test manuel : cargo test -- --ignored create_for_keepassxc)
+
+Limite connue : la bibliothèque ne sait enregistrer qu'en KDBX 4. Une base
+KDBX 3 s'ouvre, mais save() renvoie une erreur claire (voir Extensions).
 
 Critère de fin : `cargo test` passe ; une base créée par le test s'ouvre
 dans KeePassXC.

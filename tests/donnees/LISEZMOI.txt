@@ -1,0 +1,13 @@
+Bases de test - AUCUN vrai mot de passe ici.
+
+keepassxc.kdbx
+  Créée avec keepassxc-cli 2.8.0 (format KDBX 4) pour vérifier qu'on lit
+  correctement une base produite par KeePassXC.
+  Mot de passe maître : test
+  Contenu : groupe "Internet" > entrée "Exemple"
+            (utilisateur bob, mot de passe mdp-exemple, URL https://exemple.ch)
+
+  Recréer :
+    keepassxc-cli db-create -p keepassxc.kdbx          (mot de passe : test)
+    keepassxc-cli mkdir keepassxc.kdbx Internet
+    keepassxc-cli add -u bob --url https://exemple.ch -p keepassxc.kdbx Internet/Exemple
