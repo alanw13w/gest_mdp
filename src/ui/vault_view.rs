@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 use super::dialogs::{self, Dialog, DialogResult};
 use super::entry_editor::{self, EditTarget, EditorOutcome, EntryEditor};
+use crate::generator::GeneratorOptions;
 use crate::vault::{EntryDetails, EntryFields, EntryId, EntrySummary, GroupId, GroupNode, Vault};
 
 #[derive(Default)]
@@ -36,6 +37,8 @@ pub struct VaultViewState {
     dialog: Option<Dialog>,
     /// État d'affichage de la fenêtre modale (erreur, focus).
     dialog_ui: dialogs::DialogUi,
+    /// Réglages du générateur de mots de passe, gardés d'une entrée à l'autre.
+    generator: GeneratorOptions,
 }
 
 impl VaultViewState {
@@ -201,7 +204,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         .min_size(300.0)
         .show(ui, |ui| {
             if let Some(editor) = &mut state.editor {
-                match entry_editor::show(ui, editor) {
+                match entry_editor::show(ui, editor, &mut state.generator) {
                     Some(EditorOutcome::Save(target, fields)) => {
                         action = Some(VaultAction::SaveEntry(target, fields));
                     }

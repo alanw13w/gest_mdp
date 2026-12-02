@@ -5,8 +5,9 @@
 //! simplement la copie.
 
 use eframe::egui;
+use zeroize::Zeroizing;
 
-
+use crate::generator::{self, GeneratorError, GeneratorOptions, MAX_LENGTH, MIN_LENGTH};
 use crate::vault::{EntryDetails, EntryFields, EntryId, GroupId};
 
 /// Ce que l'éditeur modifie.
@@ -79,9 +80,22 @@ impl EntryEditor {
         }
         Some(EditorOutcome::Save(self.target, self.fields.clone()))
     }
+
+    /// Place un mot de passe généré dans le champ, en clair pour que
+    /// l'utilisateur le voie ; ou affiche pourquoi la génération a échoué.
+    pub fn apply_generated(&mut self, result: Result<Zeroizing<String>, GeneratorError>) {
+        match result {
+            Ok(password) => {
+                self.fields.password = password;
+                self.show_password = true;
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("Génération impossible : {e}.")),
+        }
+    }
 }
 
-pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor) -> Option<EditorOutcome> {
+pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor, options: &mut GeneratorOptions) -> Option<EditorOutcome> {
     let mut outcome = None;
 
     ui.heading(if editor.is_new() { "Nouvelle entrée" } else { "Modifier l'entrée" });
@@ -108,7 +122,13 @@ pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor) -> Option<EditorOutcome
             .font(egui::TextStyle::Monospace)
             .desired_width(full),
     );
-    ui.checkbox(&mut editor.show_password, "Afficher le mot de passe");
+    ui.horizontal(|ui| {
+        if ui.button("Générer").on_hover_text("Remplacer par un mot de passe aléatoire").clicked() {
+            editor.apply_generated(generator::generate(options));
+        }
+        ui.checkbox(&mut editor.show_password, "Afficher");
+    });
+    generator_options(ui, options);
 
     ui.label("URL");
     ui.add(egui::TextEdit::singleline(&mut editor.fields.url).desired_width(full));
@@ -136,6 +156,32 @@ pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor) -> Option<EditorOutcome
     });
 
     outcome
+}
+
+/// Réglages du générateur, repliés par défaut.
+fn generator_options(ui: &mut egui::Ui, options: &mut GeneratorOptions) {
+    egui::CollapsingHeader::new("Options du générateur")
+        .id_salt("options_generateur")
+        .show(ui, |ui| {
+            ui.add(egui::Slider::new(&mut options.length, MIN_LENGTH..=MAX_LENGTH).text("caractères"));
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut options.lowercase, "a-z");
+                ui.checkbox(&mut options.uppercase, "A-Z");
+                ui.checkbox(&mut options.digits, "0-9");
+                ui.checkbox(&mut options.symbols, "!#$…");
+            });
+            ui.checkbox(&mut options.exclude_ambiguous, "Exclure les caractères ambigus (0 O 1 l I |)");
+
+            let bits = options.entropy_bits();
+            if bits > 0.0 {
+                ui.weak(format!(
+                    "Robustesse : ≈ {bits:.0} bits ({})",
+                    generator::strength_label(bits)
+                ));
+            } else {
+                ui.colored_label(ui.visuals().warn_fg_color, "Cochez au moins un type de caractères.");
+            }
+        });
 }
 
 #[cfg(test)]
@@ -170,6 +216,23 @@ mod tests {
         assert!(!e.is_new());
         assert_eq!(e.fields.title, "Banque");
         assert_eq!(e.fields.password.as_str(), "secret");
+    }
+
+    #[test]
+    fn generated_password_replaces_the_field_and_is_shown() {
+        let mut e = EntryEditor::edit(EntryId::new(), &details("Banque", "ancien"));
+        e.apply_generated(Ok(Zeroizing::new("N0uve@u-mdp".into())));
+        assert_eq!(e.fields.password.as_str(), "N0uve@u-mdp");
+        assert!(e.show_password, "on montre le mot de passe généré");
+        assert!(e.error.is_none());
+    }
+
+    #[test]
+    fn generation_failure_keeps_password_and_explains() {
+        let mut e = EntryEditor::edit(EntryId::new(), &details("Banque", "ancien"));
+        e.apply_generated(Err(GeneratorError::NoCharacterClass));
+        assert_eq!(e.fields.password.as_str(), "ancien");
+        assert!(e.error.as_deref().unwrap().contains("au moins un type"));
     }
 
     #[test]
