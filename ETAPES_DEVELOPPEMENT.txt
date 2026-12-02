@@ -284,15 +284,26 @@ Notions Rust : état partagé simple, gestion de la fermeture dans eframe
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 7 - Générateur de mots de passe
+ÉTAPE 7 - Générateur de mots de passe                             [TERMINÉE]
 --------------------------------------------------------------------------------
-[ ] Ajouter la dépendance `rand` (générateur cryptographique du système)
-[ ] generate() : longueur + classes de caractères choisies
-[ ] Garantir au moins un caractère de chaque classe cochée
-[ ] Option « exclure les caractères ambigus » (0 O l 1 I)
-[ ] Afficher l'entropie estimée (bits) = longueur × log2(taille alphabet)
-[ ] Bouton « Générer » dans l'éditeur d'entrée
-[ ] Tests : bonne longueur, classes respectées, aucune classe vide acceptée
+[x] Ajouter la dépendance `rand` (générateur cryptographique du système)
+    -> rand 0.10, rand::rng() (réinitialisé depuis le système)
+[x] generate() : longueur + classes de caractères choisies
+    (symboles « sûrs » : pas d'espace, guillemets, antislash, accent grave)
+[x] Garantir au moins un caractère de chaque classe cochée (puis mélange)
+[x] Option « exclure les caractères ambigus » (0 O l 1 I |)
+[x] Afficher l'entropie estimée (bits) = longueur × log2(taille alphabet)
+    + appréciation : faible < 50 ≤ moyen < 80 ≤ fort < 100 ≤ très fort
+[x] Bouton « Générer » dans l'éditeur d'entrée (mot de passe affiché en
+    clair après génération) + volet « Options du générateur »
+[x] Tests : bonne longueur, classes respectées, aucune classe vide acceptée
+    + répartition uniforme (graine fixe), deux tirages différents,
+    entropie, libellés -> 10 tests générateur + 2 éditeur
+
+Vérifié dans l'application : « Générer » remplit le champ, options et
+robustesse (« ≈ 130 bits (très fort) ») affichées.
+Incident : une réécriture du fichier par PowerShell avait abîmé les
+accents (« trÃ¨s fort ») ; vu à l'écran, réparé, test garde-fou ajouté.
 
 Critère de fin : générateur intégré à l'éditeur et couvert par des tests.
 
