@@ -39,7 +39,40 @@ pub struct VaultViewState {
     dialog_ui: dialogs::DialogUi,
     /// Réglages du générateur de mots de passe, gardés d'une entrée à l'autre.
     generator: GeneratorOptions,
+    /// Fenêtre d'aide « Raccourcis clavier » ouverte ?
+    show_shortcuts: bool,
 }
+
+/// Raccourcis clavier de la vue principale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    Save,
+    Lock,
+    NewEntry,
+    CopyPassword,
+    CopyUsername,
+    Help,
+}
+
+/// Effet d'un raccourci, à appliquer par `show` (qui a accès à la base).
+/// Pas de `Debug` : `VaultAction` peut contenir un secret.
+pub enum ShortcutEffect {
+    Action(VaultAction),
+    NewEntry(GroupId),
+    Copy { entry: EntryId, password: bool },
+    ToggleHelp,
+}
+
+/// Liste affichée dans la fenêtre d'aide (et reprise dans le README).
+pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("Ctrl+S", "Enregistrer la base"),
+    ("Ctrl+L", "Verrouiller la base"),
+    ("Ctrl+F", "Rechercher (Échap pour effacer)"),
+    ("Ctrl+N", "Nouvelle entrée dans le groupe affiché"),
+    ("Ctrl+C", "Copier le mot de passe de l'entrée sélectionnée"),
+    ("Ctrl+B", "Copier le nom d'utilisateur de l'entrée sélectionnée"),
+    ("F1", "Afficher / masquer cette aide"),
+];
 
 impl VaultViewState {
     /// Groupe affiché, la racine par défaut.
@@ -64,6 +97,7 @@ impl VaultViewState {
         }
     }
 
+    #[cfg(test)]
     pub fn selected_entry(&self) -> Option<EntryId> {
         self.selected_entry
     }
@@ -85,6 +119,23 @@ impl VaultViewState {
     /// éditeur ni dialogue n'est ouvert.
     pub fn shortcuts_enabled(&self) -> bool {
         self.editor.is_none() && self.dialog.is_none()
+    }
+
+    /// Ce que fait un raccourci dans l'état actuel (logique pure, testée).
+    /// `None` : le raccourci ne fait rien ici (pas d'entrée sélectionnée,
+    /// éditeur ou dialogue ouvert…).
+    pub fn shortcut_effect(&self, shortcut: Shortcut, root: GroupId) -> Option<ShortcutEffect> {
+        if !self.shortcuts_enabled() {
+            return None;
+        }
+        Some(match shortcut {
+            Shortcut::Save => ShortcutEffect::Action(VaultAction::Save),
+            Shortcut::Lock => ShortcutEffect::Action(VaultAction::Lock),
+            Shortcut::NewEntry => ShortcutEffect::NewEntry(self.current_group(root)),
+            Shortcut::CopyPassword => ShortcutEffect::Copy { entry: self.selected_entry?, password: true },
+            Shortcut::CopyUsername => ShortcutEffect::Copy { entry: self.selected_entry?, password: false },
+            Shortcut::Help => ShortcutEffect::ToggleHelp,
+        })
     }
 
     fn open_dialog(&mut self, dialog: Dialog) {
@@ -161,11 +212,21 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
     let root = vault.root_id();
     let bin = vault.recycle_bin();
 
-    // Ctrl+S = Enregistrer (pas pendant l'édition : la modification en
-    // cours n'est pas encore dans la base).
-    if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
-        action = Some(VaultAction::Save);
+    // Raccourcis clavier (désactivés pendant l'édition et dans les dialogues).
+    if let Some(effect) = read_shortcut(ui, state).and_then(|s| state.shortcut_effect(s, root)) {
+        match effect {
+            ShortcutEffect::Action(a) => action = Some(a),
+            ShortcutEffect::NewEntry(group) => state.editor = Some(EntryEditor::new_entry(group)),
+            ShortcutEffect::Copy { entry, password } => {
+                if let Some(d) = vault.entry_details(entry) {
+                    let secret = if password { d.password.clone() } else { Zeroizing::new(d.username.clone()) };
+                    action = Some(VaultAction::CopyToClipboard(secret));
+                }
+            }
+            ShortcutEffect::ToggleHelp => state.show_shortcuts = !state.show_shortcuts,
+        }
     }
+    shortcuts_window(ui, &mut state.show_shortcuts);
 
     egui::Panel::top("barre").show(ui, |ui| {
         ui.add_enabled_ui(!editing, |ui| {
@@ -173,11 +234,18 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
                 if ui.button("Enregistrer").on_hover_text("Ctrl+S").clicked() {
                     action = Some(VaultAction::Save);
                 }
-                if ui.button("Verrouiller").clicked() {
+                if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
                     action = Some(VaultAction::Lock);
                 }
                 ui.separator();
                 ui.weak(vault.path().display().to_string());
+                // À droite : aide des raccourcis et thème clair / sombre.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::widgets::global_theme_preference_buttons(ui);
+                    if ui.button("Raccourcis").on_hover_text("F1").clicked() {
+                        state.show_shortcuts = !state.show_shortcuts;
+                    }
+                });
             });
         });
     });
@@ -276,6 +344,55 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
     }
 
     action
+}
+
+/// Lit le raccourci clavier pressé dans cette image, s'il y en a un.
+fn read_shortcut(ui: &mut egui::Ui, state: &VaultViewState) -> Option<Shortcut> {
+    if !state.shortcuts_enabled() {
+        return None;
+    }
+    // Si un champ de texte a le focus, Ctrl+C / Ctrl+B doivent garder leur
+    // sens habituel dans ce champ (copier le texte sélectionné…).
+    let typing = ui.ctx().egui_wants_keyboard_input();
+    let cmd = egui::Modifiers::COMMAND;
+    ui.input_mut(|i| {
+        // Particularité : la couche fenêtre (egui-winit) transforme Ctrl+C en
+        // un événement `Copy` et NE transmet PAS la touche C elle-même.
+        let copy_event = i.events.iter().position(|e| matches!(e, egui::Event::Copy));
+        if i.consume_key(cmd, egui::Key::S) {
+            Some(Shortcut::Save)
+        } else if i.consume_key(cmd, egui::Key::L) {
+            Some(Shortcut::Lock)
+        } else if i.consume_key(cmd, egui::Key::N) {
+            Some(Shortcut::NewEntry)
+        } else if i.consume_key(egui::Modifiers::NONE, egui::Key::F1) {
+            Some(Shortcut::Help)
+        } else if let (false, Some(index)) = (typing, copy_event) {
+            i.events.remove(index);
+            Some(Shortcut::CopyPassword)
+        } else if !typing && i.consume_key(cmd, egui::Key::B) {
+            Some(Shortcut::CopyUsername)
+        } else {
+            None
+        }
+    })
+}
+
+/// Fenêtre d'aide listant les raccourcis clavier.
+fn shortcuts_window(ui: &mut egui::Ui, open: &mut bool) {
+    egui::Window::new("Raccourcis clavier")
+        .open(open)
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Grid::new("raccourcis").num_columns(2).spacing([16.0, 6.0]).striped(true).show(ui, |ui| {
+                for (keys, what) in SHORTCUTS {
+                    ui.monospace(*keys);
+                    ui.label(*what);
+                    ui.end_row();
+                }
+            });
+        });
 }
 
 /// Champ de recherche. Ctrl+F y place le curseur, Échap l'efface.
@@ -559,6 +676,45 @@ mod tests {
 
         state.entry_deleted(e1);
         assert_eq!(state.selected_entry(), None);
+    }
+
+    #[test]
+    fn shortcut_effects_depend_on_the_state() {
+        let mut state = VaultViewState::default();
+        let (root, group, entry) = (GroupId::new(), GroupId::new(), EntryId::new());
+
+        assert!(matches!(state.shortcut_effect(Shortcut::Save, root), Some(ShortcutEffect::Action(VaultAction::Save))));
+        assert!(matches!(state.shortcut_effect(Shortcut::Lock, root), Some(ShortcutEffect::Action(VaultAction::Lock))));
+        assert!(matches!(state.shortcut_effect(Shortcut::Help, root), Some(ShortcutEffect::ToggleHelp)));
+
+        // Nouvelle entrée : dans le groupe affiché (la racine par défaut).
+        assert!(matches!(state.shortcut_effect(Shortcut::NewEntry, root), Some(ShortcutEffect::NewEntry(g)) if g == root));
+        state.select_group(group);
+        assert!(matches!(state.shortcut_effect(Shortcut::NewEntry, root), Some(ShortcutEffect::NewEntry(g)) if g == group));
+
+        // Copier : seulement avec une entrée sélectionnée.
+        assert!(state.shortcut_effect(Shortcut::CopyPassword, root).is_none());
+        state.select_entry(entry);
+        assert!(matches!(
+            state.shortcut_effect(Shortcut::CopyPassword, root),
+            Some(ShortcutEffect::Copy { entry: e, password: true }) if e == entry
+        ));
+        assert!(matches!(
+            state.shortcut_effect(Shortcut::CopyUsername, root),
+            Some(ShortcutEffect::Copy { entry: e, password: false }) if e == entry
+        ));
+
+        // Pendant l'édition : aucun raccourci.
+        state.editor = Some(EntryEditor::new_entry(root));
+        assert!(state.shortcut_effect(Shortcut::Save, root).is_none());
+    }
+
+    #[test]
+    fn help_lists_every_shortcut() {
+        let keys: Vec<&str> = SHORTCUTS.iter().map(|(k, _)| *k).collect();
+        for k in ["Ctrl+S", "Ctrl+L", "Ctrl+F", "Ctrl+N", "Ctrl+C", "Ctrl+B", "F1"] {
+            assert!(keys.contains(&k), "{k} absent de l'aide");
+        }
     }
 
     #[test]

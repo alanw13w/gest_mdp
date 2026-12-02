@@ -192,8 +192,9 @@ impl Vault {
         &self.db
     }
 
-    /// Accès direct en écriture. Par prudence, on considère que la base est
-    /// alors modifiée.
+    /// Accès direct en écriture, réservé aux tests (l'application passe par
+    /// les méthodes ci-dessous). Par prudence, la base est alors « modifiée ».
+    #[cfg(test)]
     pub fn db_mut(&mut self) -> &mut Database {
         self.dirty = true;
         &mut self.db
