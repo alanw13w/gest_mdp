@@ -3,6 +3,7 @@
 //! On enveloppe `keepass::Database` pour que le reste de l'application
 //! n'ait pas à connaître l'API de la bibliothèque.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read};
@@ -268,6 +269,78 @@ impl Vault {
             modified: e.times.last_modification,
         })
     }
+
+    /// Recherche dans TOUS les groupes. Chaque mot de `query` doit
+    /// apparaître (sans tenir compte de la casse) dans le titre,
+    /// l'utilisateur ou l'URL. Comme KeePass, on ignore la corbeille et les
+    /// groupes marqués « exclus de la recherche ». Résultats triés par titre.
+    pub fn search(&self, query: &str) -> Vec<SearchResult> {
+        let words = search_words(query);
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let excluded = self.groups_excluded_from_search();
+
+        let mut results: Vec<SearchResult> = self
+            .db
+            .iter_all_entries()
+            .filter(|e| !excluded.contains(&e.parent().id()))
+            .filter(|e| {
+                let fields = [e.get_title(), e.get_username(), e.get_url()];
+                matches_all_words(&words, fields.into_iter().flatten())
+            })
+            .map(|e| SearchResult {
+                group_name: e.parent().name.clone(),
+                entry: EntrySummary {
+                    id: e.id(),
+                    title: e.get_title().unwrap_or_default().to_owned(),
+                    username: e.get_username().unwrap_or_default().to_owned(),
+                },
+            })
+            .collect();
+        results.sort_by_key(|r| r.entry.title.to_lowercase());
+        results
+    }
+
+    /// Corbeille + groupes « enable_searching = false », avec tous leurs
+    /// sous-groupes.
+    fn groups_excluded_from_search(&self) -> HashSet<GroupId> {
+        let bin = self.db.meta.recyclebin_uuid;
+        let mut pending: Vec<GroupId> = self
+            .db
+            .iter_all_groups()
+            .filter(|g| Some(g.id().uuid()) == bin || g.enable_searching == Some(false))
+            .map(|g| g.id())
+            .collect();
+
+        let mut excluded = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if excluded.insert(id)
+                && let Some(group) = self.db.group(id)
+            {
+                pending.extend(group.group_ids());
+            }
+        }
+        excluded
+    }
+}
+
+/// Une entrée trouvée par la recherche, avec le nom de son groupe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchResult {
+    pub entry: EntrySummary,
+    pub group_name: String,
+}
+
+/// Découpe la recherche en mots, en minuscules. « Mail  Alice » -> [mail, alice]
+fn search_words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Vrai si CHAQUE mot apparaît dans au moins un des champs.
+fn matches_all_words<'a>(words: &[String], fields: impl Iterator<Item = &'a str>) -> bool {
+    let haystack: Vec<String> = fields.map(str::to_lowercase).collect();
+    words.iter().all(|w| haystack.iter().any(|f| f.contains(w.as_str())))
 }
 
 /// Traduit les erreurs de la bibliothèque en erreurs compréhensibles.
@@ -418,6 +491,78 @@ mod tests {
         assert_eq!(d.url, "https://mail.exemple.ch");
         assert_eq!(d.notes, "ligne 1\nligne 2");
         assert!(d.modified.is_some());
+    }
+
+    fn titles(results: &[SearchResult]) -> Vec<&str> {
+        results.iter().map(|r| r.entry.title.as_str()).collect()
+    }
+
+    #[test]
+    fn search_words_are_lowercased_and_split() {
+        assert_eq!(search_words("  Mail  ALICE "), ["mail", "alice"]);
+        assert!(search_words("   ").is_empty());
+    }
+
+    #[test]
+    fn every_word_must_match_some_field() {
+        let words = search_words("ali mail");
+        assert!(matches_all_words(&words, ["mail", "alice@x.ch"].into_iter()));
+        assert!(!matches_all_words(&words, ["mail", "bob"].into_iter()));
+        // Insensible à la casse, y compris les lettres accentuées.
+        assert!(matches_all_words(&search_words("ÉCOLE"), ["école"].into_iter()));
+    }
+
+    #[test]
+    fn search_looks_in_all_groups_and_reports_group_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, _) = sample(dir.path());
+
+        // « FOR » trouve Forum, rangé dans le sous-groupe Réseaux.
+        let results = vault.search("FOR");
+        assert_eq!(titles(&results), ["Forum"]);
+        assert_eq!(results[0].group_name, "Réseaux");
+
+        // Utilisateur et URL sont aussi cherchés.
+        assert_eq!(titles(&vault.search("alice")), ["mail"]);
+        assert_eq!(titles(&vault.search("mail.exemple")), ["mail"]);
+    }
+
+    #[test]
+    fn empty_search_or_no_match_gives_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, _) = sample(dir.path());
+        assert!(vault.search("").is_empty());
+        assert!(vault.search("   ").is_empty());
+        assert!(vault.search("introuvable").is_empty());
+    }
+
+    #[test]
+    fn search_results_are_sorted_by_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, _) = sample(dir.path());
+        // « a » apparaît dans mail, Banque (titre) ; Forum n'en a pas.
+        assert_eq!(titles(&vault.search("a")), ["Banque", "mail"]);
+    }
+
+    #[test]
+    fn recycle_bin_and_excluded_groups_are_not_searched() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, _) = sample(dir.path());
+
+        let mut root = vault.db_mut().root_mut();
+        let mut bin = root.add_group();
+        bin.name = "Corbeille".into();
+        let bin_uuid = bin.id().uuid();
+        // Sous-groupe de la corbeille : exclu lui aussi.
+        bin.add_group().add_entry().set_unprotected(fields::TITLE, "mail supprimé");
+
+        let mut hidden = root.add_group();
+        hidden.enable_searching = Some(false);
+        hidden.add_entry().set_unprotected(fields::TITLE, "mail caché");
+
+        vault.db_mut().meta.recyclebin_uuid = Some(bin_uuid);
+
+        assert_eq!(titles(&vault.search("mail")), ["mail"]);
     }
 
     #[test]
