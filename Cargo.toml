@@ -15,6 +15,8 @@ keepass = { version = "0.18", features = ["save_kdbx4"] }
 arboard = "3.7"
 # Boîtes de dialogue natives (ouvrir / enregistrer un fichier)
 rfd = "0.18"
+# Générateur de mots de passe : nombres aléatoires cryptographiques
+rand = "0.10"
 # Effacement des secrets en mémoire
 zeroize = "1.9"
 # Dates (conversion UTC -> heure locale pour l'affichage)
