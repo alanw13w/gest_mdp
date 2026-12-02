@@ -1,0 +1,240 @@
+================================================================================
+  GEST MDP - Étapes de développement
+  Gestionnaire de mots de passe en Rust (egui + fichiers .kdbx KeePass)
+================================================================================
+
+PRINCIPES QUI GUIDENT L'ORDRE DES ÉTAPES
+----------------------------------------
+1. Les données d'abord, l'interface ensuite : on prouve que lire / écrire un
+   .kdbx fonctionne (avec des tests) avant de dessiner des écrans dessus.
+2. Lecture avant écriture : on affiche une base avant de la modifier. Un bug
+   d'affichage est sans risque ; un bug d'écriture corrompt un fichier.
+3. Chaque étape se termine sur une application qui compile, se lance et fait
+   quelque chose de plus qu'avant. Jamais de « gros chantier » ouvert.
+4. KeePassXC sert d'arbitre : toute base créée ou modifiée par Gest MDP doit
+   s'ouvrir sans erreur dans KeePassXC, et inversement.
+5. On ne travaille JAMAIS sur une vraie base de mots de passe : uniquement des
+   bases de test (ex. dossier tests/donnees/, ignoré par git via *.kdbx).
+
+Architecture rappel :
+  app.rs        -> seul endroit qui modifie l'état ; exécute les actions
+  vault.rs      -> seul endroit qui parle à la bibliothèque `keepass`
+  ui/*.rs       -> dessinent et renvoient des actions, ne touchent pas au disque
+  generator.rs  -> logique pure, facilement testable
+  clipboard.rs  -> presse-papiers
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 0 - Socle du projet                                          [TERMINÉE]
+--------------------------------------------------------------------------------
+[x] Squelette Cargo, dépendances, découpage en modules
+[x] La fenêtre s'ouvre avec `cargo run`
+
+Notions Rust : modules (mod / pub), Cargo.toml, crates, trait eframe::App.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 1 - Couche données : ouvrir, créer, enregistrer un .kdbx
+--------------------------------------------------------------------------------
+Objectif : vault.rs fonctionne, prouvé par des tests, sans aucune interface.
+
+[ ] Lire la doc de la bibliothèque (docs.rs/keepass/0.18) : comment construire
+    la clé (DatabaseKey + mot de passe), ouvrir, créer, sauvegarder.
+[ ] Vault::open    : ouvrir le fichier, déchiffrer avec le mot de passe.
+[ ] Vault::create  : nouvelle base KDBX4 vide (groupe racine), puis save().
+[ ] Vault::save    : écriture SÛRE, en 3 temps :
+      1. écrire dans « base.kdbx.tmp »
+      2. copier l'ancien fichier en « base.kdbx.bak »
+      3. renommer .tmp -> .kdbx (remplacement quasi atomique)
+    => si l'appli plante pendant l'écriture, l'original reste intact.
+[ ] Distinguer les erreurs pour l'utilisateur : mot de passe incorrect /
+    fichier introuvable / fichier corrompu ou format non supporté.
+[ ] Tests unitaires (cargo test), dans un dossier temporaire :
+      - créer -> enregistrer -> rouvrir : la base est identique
+      - mauvais mot de passe -> erreur « mot de passe incorrect »
+      - ouvrir une base créée par KeePassXC (fichier de test fourni)
+
+Critère de fin : `cargo test` passe ; une base créée par le test s'ouvre
+dans KeePassXC.
+
+Notions Rust : Result / ? / anyhow, std::fs, chemins (Path / PathBuf),
+#[cfg(test)], tests unitaires, ownership des données lues.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 2 - Écran de déverrouillage
+--------------------------------------------------------------------------------
+Objectif : depuis l'interface, ouvrir ou créer une base.
+
+[ ] Bouton « Ouvrir une base… » -> boîte de dialogue native (rfd), filtre *.kdbx
+[ ] Bouton « Nouvelle base… »   -> dialogue d'enregistrement + mot de passe
+    saisi DEUX fois (confirmation), refus si vide ou différent
+[ ] Champ mot de passe masqué, touche Entrée = valider
+[ ] Afficher l'erreur sous le champ (mot de passe incorrect, etc.)
+[ ] Vider le champ mot de passe après la tentative (zeroize)
+
+Point d'attention : le déchiffrement (Argon2) peut prendre 0,5 à 2 s. Dans
+un premier temps on accepte que la fenêtre « gèle » ; on corrige à l'étape 8.
+
+Critère de fin : je peux ouvrir la base de test et créer une nouvelle base
+depuis l'application.
+
+Notions Rust : enums avec données (UnlockAction), pattern matching,
+emprunts mutables (&mut) entre app.rs et ui/.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 3 - Consultation (lecture seule)
+--------------------------------------------------------------------------------
+Objectif : naviguer dans une base sans pouvoir la modifier.
+
+[ ] Disposition en 3 zones :
+      | Groupes (arbre) | Entrées du groupe | Détail de l'entrée |
+[ ] Arborescence des groupes (fonction récursive, groupes repliables)
+[ ] Liste des entrées du groupe sélectionné (titre + utilisateur)
+[ ] Détail : titre, utilisateur, mot de passe masqué (bouton « afficher »),
+    URL, notes, date de modification
+[ ] Boutons « Copier l'utilisateur » / « Copier le mot de passe »
+[ ] Barre du haut : nom du fichier, Enregistrer, Verrouiller
+
+Choix technique : comment « désigner » une entrée sélectionnée ? Stocker
+son identifiant (UUID) plutôt qu'une référence -> évite les conflits avec
+le borrow checker et reste valable après modification de la base.
+
+Critère de fin : la base de test créée dans KeePassXC (avec sous-groupes)
+s'affiche entièrement et correctement.
+
+Notions Rust : récursivité sur structures arborescentes, itérateurs
+(iter / filter / map), durées de vie des emprunts, Option<Uuid>.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 4 - Recherche
+--------------------------------------------------------------------------------
+[ ] Champ de recherche au-dessus de la liste
+[ ] Recherche insensible à la casse sur titre, utilisateur, URL
+[ ] Quand la recherche est active : résultats de TOUS les groupes (avec le
+    nom du groupe affiché à côté)
+[ ] Raccourci Ctrl+F pour placer le curseur dans la recherche
+
+Critère de fin : taper « mail » retrouve les entrées concernées, où
+qu'elles soient.
+
+Notions Rust : closures, itérateurs chaînés, to_lowercase / contains.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 5 - Modification des entrées et des groupes
+--------------------------------------------------------------------------------
+Objectif : la base devient modifiable. C'est l'étape la plus risquée.
+
+[ ] Éditeur d'entrée sur une COPIE de travail (EntryEditor) :
+    boutons Valider / Annuler ; rien n'est écrit dans la base avant Valider
+[ ] Ajouter une entrée dans le groupe sélectionné
+[ ] Modifier une entrée -> mettre à jour la date de modification
+[ ] Supprimer une entrée (avec confirmation). Choix à faire :
+      a) suppression définitive (simple)
+      b) déplacement dans la « Corbeille » comme KeePass (plus fidèle)
+[ ] Groupes : créer, renommer, supprimer (refuser si non vide, ou confirmer)
+[ ] Ne pas perdre ce qu'on n'affiche pas : champs personnalisés, pièces
+    jointes, historique, icônes créés par KeePassXC doivent survivre à une
+    modification + enregistrement (on modifie l'entrée existante, on ne la
+    recrée pas).
+
+Critère de fin : je modifie une entrée créée par KeePassXC, j'enregistre,
+je rouvre dans KeePassXC : la modification est là et rien d'autre n'a
+disparu.
+
+Notions Rust : mutation via &mut, clone, recherche par UUID dans un arbre
+mutable, conception d'une « copie de travail ».
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 6 - Modifications non enregistrées
+--------------------------------------------------------------------------------
+[ ] Indicateur « modifié » (dirty) dans Vault, remis à zéro après save()
+[ ] Afficher « * » dans le titre de la fenêtre quand il y a des changements
+[ ] Ctrl+S = enregistrer
+[ ] Avant Verrouiller ou fermeture de la fenêtre avec des changements :
+    demander « Enregistrer / Ne pas enregistrer / Annuler »
+
+Critère de fin : impossible de perdre des modifications par inadvertance.
+
+Notions Rust : état partagé simple, gestion de la fermeture dans eframe
+(ViewportCommand / close requested).
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 7 - Générateur de mots de passe
+--------------------------------------------------------------------------------
+[ ] Ajouter la dépendance `rand` (générateur cryptographique du système)
+[ ] generate() : longueur + classes de caractères choisies
+[ ] Garantir au moins un caractère de chaque classe cochée
+[ ] Option « exclure les caractères ambigus » (0 O l 1 I)
+[ ] Afficher l'entropie estimée (bits) = longueur × log2(taille alphabet)
+[ ] Bouton « Générer » dans l'éditeur d'entrée
+[ ] Tests : bonne longueur, classes respectées, aucune classe vide acceptée
+
+Critère de fin : générateur intégré à l'éditeur et couvert par des tests.
+
+Notions Rust : logique pure testable, crates externes, f64::log2.
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 8 - Sécurité et confort
+--------------------------------------------------------------------------------
+[ ] Effacer le presse-papiers après ~20 s (seulement si son contenu est
+    toujours celui qu'on a copié)
+[ ] Verrouillage automatique après X minutes d'inactivité
+[ ] Déchiffrement / chiffrement dans un thread séparé + indicateur
+    « Ouverture… » -> la fenêtre ne gèle plus (corrige l'étape 2)
+[ ] Vérifier que les mots de passe ne passent jamais dans les logs / messages
+    d'erreur, et sont en Zeroizing<String> partout où c'est possible
+
+Limite à connaître : egui et la bibliothèque keepass copient les chaînes en
+interne ; zeroize réduit l'exposition en mémoire mais ne l'élimine pas.
+C'est acceptable pour un projet de découverte.
+
+Notions Rust : std::thread, canaux (std::sync::mpsc), Send / Sync,
+Instant / Duration, ctx.request_repaint_after().
+
+
+--------------------------------------------------------------------------------
+ÉTAPE 9 - Finitions
+--------------------------------------------------------------------------------
+[ ] Liste des fichiers récents (persistance eframe, feature « persistence »)
+    -> uniquement les chemins, jamais de mot de passe
+[ ] Icône de l'application et titre de fenêtre
+[ ] Raccourcis clavier récapitulés (Ctrl+S, Ctrl+F, Ctrl+L verrouiller,
+    Ctrl+N nouvelle entrée, Ctrl+C copier le mot de passe)
+[ ] Thème clair / sombre
+[ ] Compilation optimisée : cargo build --release -> un seul .exe
+[ ] README : comment compiler, lancer, limites connues
+
+Critère de fin : un .exe autonome qu'on peut lancer sur un autre PC Windows.
+
+
+--------------------------------------------------------------------------------
+EXTENSIONS POSSIBLES (si l'envie vient)
+--------------------------------------------------------------------------------
+- Fichier-clé en plus du mot de passe (clé composite KeePass)
+- Codes TOTP (feature « totp » de la bibliothèque keepass)
+- Pièces jointes : voir / exporter / ajouter
+- Historique des versions d'une entrée
+- Champs personnalisés (ajout / édition)
+- Bases KDBX3 : ouverture OK, mais l'enregistrement se fait en KDBX4 ->
+  prévenir l'utilisateur
+
+
+--------------------------------------------------------------------------------
+RISQUES ET POINTS DE VIGILANCE
+--------------------------------------------------------------------------------
+- Corruption de fichier : écriture via .tmp + .bak (étape 1), tests de
+  round-trip, vérification systématique dans KeePassXC.
+- Perte de données invisibles : toujours modifier les entrées existantes au
+  lieu de les recréer (étape 5).
+- API de la bibliothèque keepass : elle évolue entre versions ; tout son
+  usage est confiné à vault.rs pour limiter l'impact d'un changement.
+- egui en mode immédiat : l'interface est redessinée à chaque image ;
+  éviter les calculs coûteux (ex. recherche) à chaque frame si la base est
+  grande -> mettre en cache le résultat tant que le filtre ne change pas.

@@ -1,0 +1,23 @@
+[package]
+name = "gest_mdp"
+version = "0.1.0"
+edition = "2024"
+description = "Gestionnaire de mots de passe de démonstration basé sur le format KDBX (KeePass)"
+
+[dependencies]
+# Interface graphique (egui en mode immédiat + fenêtre native)
+eframe = "0.38"
+# Lecture/écriture des bases KeePass (.kdbx) ; `save_kdbx4` active l'écriture
+keepass = { version = "0.18", features = ["save_kdbx4"] }
+# Presse-papiers
+arboard = "3.7"
+# Boîtes de dialogue natives (ouvrir / enregistrer un fichier)
+rfd = "0.18"
+# Effacement des secrets en mémoire
+zeroize = "1.9"
+# Gestion d'erreurs simple
+anyhow = "1.0"
+
+[profile.release]
+strip = true
+lto = true
