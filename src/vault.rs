@@ -473,9 +473,17 @@ impl Vault {
         Ok(())
     }
 
+    /// Supprimer le groupe `id` l'effacera-t-il définitivement ? Oui s'il est
+    /// déjà dans la corbeille, si la corbeille est désactivée, ou s'il
+    /// CONTIENT la corbeille (ou l'est) : on ne peut pas déplacer un groupe
+    /// dans l'un de ses propres sous-groupes.
+    pub fn group_deletion_is_permanent(&self, id: GroupId) -> bool {
+        self.deletes_permanently(id) || self.recycle_bin().is_some_and(|bin| self.is_inside(bin, id))
+    }
+
     /// Supprime un groupe avec son contenu : il va dans la corbeille, ou est
-    /// effacé définitivement s'il y est déjà, si c'est la corbeille elle-même,
-    /// ou si la corbeille est désactivée. La racine ne peut pas être supprimée.
+    /// effacé définitivement (voir `group_deletion_is_permanent`). La racine
+    /// ne peut pas être supprimée.
     pub fn delete_group(&mut self, id: GroupId) -> Result<Deletion, VaultError> {
         if id == self.root_id() {
             return Err(VaultError::RootGroup);
@@ -485,26 +493,28 @@ impl Vault {
 
         // On calcule tout ce qu'il faut savoir AVANT d'emprunter le groupe en
         // écriture : pendant cet emprunt, `self` n'est plus lisible.
-        let is_bin = Some(id) == self.recycle_bin();
-        let bin = if is_bin { None } else { self.recycle_bin_for_deletion(parent) };
-        if is_bin {
-            // On supprime la corbeille elle-même : la base n'en a plus.
-            self.db.meta.recyclebin_uuid = None;
-            self.db.meta.recyclebin_changed = Some(Times::now());
-        }
+        let bin = if self.group_deletion_is_permanent(id) { None } else { self.recycle_bin_for_deletion(parent) };
 
         let mut group = self.db.group_mut(id).ok_or(VaultError::Missing)?;
-        match bin {
+        let deletion = match bin {
             Some(bin) => {
                 group.move_to(bin).map_err(|_| VaultError::Missing)?;
                 group.times.location_changed = Some(Times::now());
-                Ok(Deletion::MovedToRecycleBin)
+                Deletion::MovedToRecycleBin
             }
             None => {
                 group.track_changes().remove().map_err(|_| VaultError::RootGroup)?;
-                Ok(Deletion::Permanent)
+                Deletion::Permanent
             }
+        };
+
+        // Si la corbeille vient d'être effacée (elle-même ou un groupe qui la
+        // contenait), la base ne doit plus y faire référence.
+        if self.db.meta.recyclebin_uuid.is_some() && self.recycle_bin().is_none() {
+            self.db.meta.recyclebin_uuid = None;
+            self.db.meta.recyclebin_changed = Some(Times::now());
         }
+        Ok(deletion)
     }
 
     /// Efface définitivement tout le contenu de la corbeille (qui reste).
@@ -549,10 +559,15 @@ impl Vault {
 
     /// Vrai si `group` est la corbeille ou se trouve dedans.
     pub fn is_in_recycle_bin(&self, group: GroupId) -> bool {
-        let Some(bin) = self.recycle_bin() else { return false };
+        self.recycle_bin().is_some_and(|bin| self.is_inside(group, bin))
+    }
+
+    /// Vrai si `group` est `ancestor` ou l'un de ses descendants (on remonte
+    /// les parents de `group`).
+    fn is_inside(&self, group: GroupId, ancestor: GroupId) -> bool {
         let mut current = Some(group);
         while let Some(id) = current {
-            if id == bin {
+            if id == ancestor {
                 return true;
             }
             current = self.db.group(id).and_then(|g| g.parent().map(|p| p.id()));
@@ -964,6 +979,42 @@ mod tests {
         assert_eq!(vault.delete_group(internet_id).unwrap(), Deletion::Permanent);
         assert!(vault.db().group(internet_id).is_none());
         assert!(vault.entry_details(mail_id).is_none());
+    }
+
+    /// Base où la corbeille a été rangée dans un groupe « Archives »
+    /// (possible dans KeePass). Renvoie (vault, archives, corbeille).
+    fn bin_inside_group(dir: &Path) -> (Vault, GroupId, GroupId) {
+        let (mut vault, _, mail_id) = sample(dir);
+        vault.delete_entry(mail_id).unwrap(); // crée la corbeille
+        let bin = vault.recycle_bin().unwrap();
+        let archives = vault.add_group(vault.root_id(), "Archives").unwrap();
+        vault.db_mut().group_mut(bin).unwrap().move_to(archives).unwrap();
+        (vault, archives, bin)
+    }
+
+    #[test]
+    fn group_containing_the_recycle_bin_is_deleted_permanently() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, archives, bin) = bin_inside_group(dir.path());
+        assert!(vault.group_deletion_is_permanent(archives));
+
+        // Avant : déplacer Archives dans sa propre sous-corbeille échouait
+        // et l'erreur devenait « élément introuvable ».
+        assert_eq!(vault.delete_group(archives).unwrap(), Deletion::Permanent);
+        assert!(vault.db().group(archives).is_none());
+        assert!(vault.db().group(bin).is_none());
+        assert!(vault.recycle_bin().is_none());
+        assert_eq!(vault.db().meta.recyclebin_uuid, None, "plus de référence à la corbeille effacée");
+    }
+
+    #[test]
+    fn erasing_the_bin_with_recycling_disabled_clears_its_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, archives, _) = bin_inside_group(dir.path());
+        vault.db_mut().meta.recyclebin_enabled = Some(false);
+
+        assert_eq!(vault.delete_group(archives).unwrap(), Deletion::Permanent);
+        assert_eq!(vault.db().meta.recyclebin_uuid, None);
     }
 
     #[test]

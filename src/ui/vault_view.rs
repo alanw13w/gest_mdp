@@ -336,7 +336,7 @@ fn group_menu(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, c
         state.open_dialog(Dialog::RenameGroup { id: node.id, name: node.name.clone() });
     }
     if node.id != ctx.root && ui.button("Supprimer…").clicked() {
-        let permanent = ctx.vault.deletes_permanently(node.id);
+        let permanent = ctx.vault.group_deletion_is_permanent(node.id);
         state.open_dialog(Dialog::DeleteGroup { id: node.id, name: node.name.clone(), permanent });
     }
     if Some(node.id) == ctx.bin {
