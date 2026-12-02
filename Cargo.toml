@@ -6,7 +6,9 @@ description = "Gestionnaire de mots de passe de démonstration basé sur le form
 
 [dependencies]
 # Interface graphique (egui en mode immédiat + fenêtre native)
-eframe = "0.38"
+eframe = { version = "0.38", features = ["persistence"] }
+# Sérialisation (liste des bases récentes sauvegardée par eframe)
+serde = { version = "1", features = ["derive"] }
 # Lecture/écriture des bases KeePass (.kdbx) ; `save_kdbx4` active l'écriture
 keepass = { version = "0.18", features = ["save_kdbx4"] }
 # Presse-papiers
@@ -23,6 +25,8 @@ thiserror = "2"
 [dev-dependencies]
 # Dossiers temporaires pour les tests
 tempfile = "3"
+# Même format de sauvegarde qu'eframe, pour tester la sérialisation
+ron = "0.12"
 
 # Les dépendances (Argon2, chiffrement, egui) sont compilées optimisées même
 # en mode debug : sinon ouvrir une base prendrait des dizaines de secondes.

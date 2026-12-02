@@ -4,6 +4,7 @@
 mod app;
 mod clipboard;
 mod generator;
+mod recent;
 mod ui;
 mod vault;
 
