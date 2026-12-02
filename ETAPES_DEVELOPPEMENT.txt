@@ -342,14 +342,24 @@ Instant / Duration, ctx.request_repaint_after().
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 9 - Finitions
+ÉTAPE 9 - Finitions                                              [TERMINÉE]
 --------------------------------------------------------------------------------
-[ ] Icône de l'application et titre de fenêtre
-[ ] Raccourcis clavier récapitulés (Ctrl+S, Ctrl+F, Ctrl+L verrouiller,
+[x] Icône de l'application et titre de fenêtre
+    -> cadenas dessiné par le code (src/icon.rs, 3 tests), fenêtre et
+    barre des tâches. (Le fichier .exe garde l'icône par défaut dans
+    l'Explorateur : il faudrait une ressource Windows embarquée.)
+[x] Raccourcis clavier récapitulés (Ctrl+S, Ctrl+F, Ctrl+L verrouiller,
     Ctrl+N nouvelle entrée, Ctrl+C copier le mot de passe)
-[ ] Thème clair / sombre
-[ ] Compilation optimisée : cargo build --release -> un seul .exe
-[ ] README : comment compiler, lancer, limites connues
+    + Ctrl+B copier l'utilisateur, F1 / bouton « Raccourcis » = aide.
+    Piège : egui-winit transforme Ctrl+C en Event::Copy (sans touche C).
+    Ctrl+C / Ctrl+B restent normaux dans un champ de texte. 2 tests.
+[x] Thème clair / sombre (boutons système / clair / sombre, mémorisé)
+[x] Compilation optimisée : cargo build --release -> un seul .exe
+    Piège : par défaut l'exe dépendait de VCRUNTIME140.dll (Visual C++
+    Redistributable, absent de certains PC). Corrigé avec le CRT statique
+    (.cargo/config.toml, +crt-static) : plus que des DLL de Windows.
+    Exe de 16,8 Mo, lancé avec succès depuis un dossier vide.
+[x] README : comment compiler, lancer, limites connues
 
 Critère de fin : un .exe autonome qu'on peut lancer sur un autre PC Windows.
 
