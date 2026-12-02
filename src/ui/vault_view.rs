@@ -78,6 +78,12 @@ impl VaultViewState {
         self.editor.is_some()
     }
 
+    /// Les raccourcis de la vue (Ctrl+F…) ne sont actifs que si aucun
+    /// éditeur ni dialogue n'est ouvert.
+    pub fn shortcuts_enabled(&self) -> bool {
+        self.editor.is_none() && self.dialog.is_none()
+    }
+
     fn open_dialog(&mut self, dialog: Dialog) {
         self.dialog = Some(dialog);
         self.dialog_ui = dialogs::DialogUi::default();
@@ -266,7 +272,9 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
 /// Champ de recherche. Ctrl+F y place le curseur, Échap l'efface.
 fn search_bar(ui: &mut egui::Ui, state: &mut VaultViewState) {
     let id = search_field_id();
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+    // Pendant l'édition ou dans un dialogue, Ctrl+F ne doit pas voler le
+    // curseur au champ en cours de saisie.
+    if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         ui.memory_mut(|m| m.request_focus(id));
     }
 
@@ -542,6 +550,19 @@ mod tests {
 
         state.entry_deleted(e1);
         assert_eq!(state.selected_entry(), None);
+    }
+
+    #[test]
+    fn shortcuts_are_disabled_while_editing_or_in_a_dialog() {
+        let mut state = VaultViewState::default();
+        assert!(state.shortcuts_enabled());
+
+        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        assert!(!state.shortcuts_enabled());
+        state.editor = None;
+
+        state.open_dialog(Dialog::EmptyRecycleBin);
+        assert!(!state.shortcuts_enabled());
     }
 
     #[test]
