@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Read};
 use std::path::{Path, PathBuf};
 
 use keepass::config::{DatabaseVersion, KdfConfig};
@@ -70,8 +70,11 @@ impl Vault {
             _ => VaultError::Io(e),
         })?;
 
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)?;
+
         let key = DatabaseKey::new().with_password(password);
-        let db = Database::open(&mut file, key.clone()).map_err(open_error)?;
+        let db = Database::parse(&data, key.clone()).map_err(|e| open_error(e, &data))?;
 
         Ok(Self { path: path.to_owned(), key, db })
     }
@@ -172,16 +175,26 @@ impl Vault {
 }
 
 /// Traduit les erreurs de la bibliothèque en erreurs compréhensibles.
-fn open_error(e: DatabaseOpenError) -> VaultError {
+/// `data` (le contenu du fichier) sert à connaître la version du format.
+fn open_error(e: DatabaseOpenError, data: &[u8]) -> VaultError {
     match e {
         // Avec un simple mot de passe, la seule erreur de clé possible est
         // « clé incorrecte » (la vérification HMAC/hash de l'en-tête échoue).
         DatabaseOpenError::Key(_) => VaultError::WrongPassword,
+        // KDBX 3 n'a pas d'empreinte de clé dans l'en-tête : la bibliothèque
+        // déchiffre tout le contenu, et avec une mauvaise clé le déchiffrement
+        // AES échoue (erreur de padding) avant la vérification de la clé.
+        DatabaseOpenError::Cryptography(_) if is_kdbx3(data) => VaultError::WrongPassword,
         DatabaseOpenError::VersionParse(_) => VaultError::NotKeepass,
         DatabaseOpenError::UnsupportedVersion => VaultError::UnsupportedVersion,
         DatabaseOpenError::Io(e) => VaultError::Io(e),
         other => VaultError::Corrupted(other.to_string()),
     }
+}
+
+fn is_kdbx3(data: &[u8]) -> bool {
+    let mut reader = data;
+    matches!(Database::get_version(&mut reader), Ok(DatabaseVersion::KDB3(_)))
 }
 
 /// `base.kdbx` + `.tmp` -> `base.kdbx.tmp`
@@ -303,6 +316,16 @@ mod tests {
         Vault::open(&path, "test").unwrap();
         println!("ouverture : {:?}", start.elapsed());
         println!("fichier : {}", path.display());
+    }
+
+    /// En KDBX 3, aucune empreinte ne permet de vérifier la clé avant de
+    /// déchiffrer : un mauvais mot de passe produit une « erreur de padding ».
+    /// Il doit quand même être signalé comme mot de passe incorrect.
+    #[test]
+    fn wrong_password_on_kdbx3_is_reported_as_such() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx");
+        let err = Vault::open(&path, "faux").err().unwrap();
+        assert!(matches!(err, VaultError::WrongPassword), "{err:?}");
     }
 
     /// Base créée par KeePassXC (voir tests/donnees/LISEZMOI.txt).

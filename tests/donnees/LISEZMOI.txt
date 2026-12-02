@@ -1,8 +1,10 @@
 Bases de test - AUCUN vrai mot de passe ici.
 
 keepassxc.kdbx
-  Créée avec keepassxc-cli 2.8.0 (format KDBX 4) pour vérifier qu'on lit
+  Créée avec keepassxc-cli 2.8.0 pour vérifier qu'on lit
   correctement une base produite par KeePassXC.
+  Format : KDBX 3.1, dérivation AES-KDF (keepassxc-cli ne sait pas créer de
+  KDBX 4 ; seule l'interface graphique de KeePassXC le peut).
   Mot de passe maître : test
   Contenu : groupe "Internet" > entrée "Exemple"
             (utilisateur bob, mot de passe mdp-exemple, URL https://exemple.ch)
