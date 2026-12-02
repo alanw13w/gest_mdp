@@ -200,22 +200,44 @@ Notions Rust : closures, itérateurs chaînés, to_lowercase / contains.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 5 - Modification des entrées et des groupes
+ÉTAPE 5 - Modification des entrées et des groupes                [TERMINÉE]
 --------------------------------------------------------------------------------
 Objectif : la base devient modifiable. C'est l'étape la plus risquée.
 
-[ ] Éditeur d'entrée sur une COPIE de travail (EntryEditor) :
+[x] Éditeur d'entrée sur une COPIE de travail (EntryEditor) :
     boutons Valider / Annuler ; rien n'est écrit dans la base avant Valider
-[ ] Ajouter une entrée dans le groupe sélectionné
-[ ] Modifier une entrée -> mettre à jour la date de modification
-[ ] Supprimer une entrée (avec confirmation). Choix à faire :
-      a) suppression définitive (simple)
-      b) déplacement dans la « Corbeille » comme KeePass (plus fidèle)
-[ ] Groupes : créer, renommer, supprimer (refuser si non vide, ou confirmer)
-[ ] Ne pas perdre ce qu'on n'affiche pas : champs personnalisés, pièces
+    (titre obligatoire ; le reste de la vue est désactivé pendant l'édition)
+[x] Ajouter une entrée dans le groupe sélectionné
+[x] Modifier une entrée -> mettre à jour la date de modification
+    + l'ancienne version va dans l'historique, comme KeePass
+[x] Supprimer une entrée (avec confirmation). Choix retenu : b) la
+    « Corbeille » comme KeePass (créée au besoin, reconnue par KeePassXC).
+    Supprimer depuis la corbeille = effacement définitif. « Vider la
+    corbeille » dans le menu clic droit de la corbeille.
+[x] Groupes : créer, renommer, supprimer (clic droit) ; supprimer avec
+    confirmation, le groupe part à la corbeille avec son contenu ; la
+    racine ne peut pas être supprimée
+[x] Ne pas perdre ce qu'on n'affiche pas : champs personnalisés, pièces
     jointes, historique, icônes créés par KeePassXC doivent survivre à une
     modification + enregistrement (on modifie l'entrée existante, on ne la
-    recrée pas).
+    recrée pas). -> nouvelle base de test tests/donnees/keepassxc4.kdbx
+    (KDBX 4 avec champ perso, CustomData, historique, pièce jointe) + test
+
+Bug trouvé grâce au test KeePassXC : la bibliothèque refusait
+d'enregistrer les bases KDBX 4.0 (format créé par KeePassXC). save() les
+met maintenant à niveau en 4.1, que KeePassXC lit sans problème.
+
+Vérifié dans KeePassXC (keepassxc-cli) : titre et mot de passe modifiés,
+« Code PIN » et pièce jointe intacts, nouvelle entrée présente, entrée
+supprimée rangée dans « Corbeille ».
+Vérifié dans l'application : création, suppression + confirmation,
+corbeille créée, menu clic droit, renommage (Entrée valide).
+
+Limites connues :
+- la base de test keepassxc.kdbx est en KDBX 3 : on peut la modifier en
+  mémoire, mais « Enregistrer » affiche une erreur (voir Extensions).
+- l'historique n'est pas raccourci (KeePassXC le limite à 10 versions
+  et fera le ménage lui-même à son prochain enregistrement).
 
 Critère de fin : je modifie une entrée créée par KeePassXC, j'enregistre,
 je rouvre dans KeePassXC : la modification est là et rien d'autre n'a
