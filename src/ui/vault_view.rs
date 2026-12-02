@@ -22,8 +22,9 @@ pub struct VaultViewState {
     selected_entry: Option<EntryId>,
     /// Mot de passe de l'entrée sélectionnée affiché en clair ?
     show_password: bool,
-    /// Filtre de recherche sur les titres (étape 4).
-    pub search: String,
+    /// Texte de recherche ; non vide = on affiche les résultats de tous les
+    /// groupes au lieu des entrées du groupe sélectionné.
+    search: String,
     /// Éditeur ouvert sur l'entrée sélectionnée (étape 5).
     pub editor: Option<super::entry_editor::EntryEditor>,
 }
@@ -54,6 +55,20 @@ impl VaultViewState {
     pub fn selected_entry(&self) -> Option<EntryId> {
         self.selected_entry
     }
+
+    /// Une recherche est active dès qu'il y a autre chose que des espaces.
+    pub fn is_searching(&self) -> bool {
+        !self.search.trim().is_empty()
+    }
+
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+    }
+}
+
+/// Identifiant du champ de recherche (pour lui donner le focus avec Ctrl+F).
+fn search_field_id() -> egui::Id {
+    egui::Id::new("champ_recherche")
 }
 
 pub enum VaultAction {
@@ -111,12 +126,46 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         });
 
     egui::CentralPanel::default().show(ui, |ui| {
-        ui.heading("Entrées");
-        let entries = vault.entries_in(state.current_group(vault.root_id()));
-        entry_list(ui, &entries, state);
+        search_bar(ui, state);
+        ui.add_space(6.0);
+
+        if state.is_searching() {
+            let results = vault.search(&state.search);
+            ui.heading(format!("Résultats ({})", results.len()));
+            let rows = results.iter().map(|r| (&r.entry, Some(r.group_name.as_str())));
+            entry_table(ui, rows, true, state, "Aucune entrée ne correspond à la recherche.");
+        } else {
+            ui.heading("Entrées");
+            let entries = vault.entries_in(state.current_group(vault.root_id()));
+            let rows = entries.iter().map(|e| (e, None));
+            entry_table(ui, rows, false, state, "Ce groupe ne contient aucune entrée.");
+        }
     });
 
     action
+}
+
+/// Champ de recherche. Ctrl+F y place le curseur, Échap l'efface.
+fn search_bar(ui: &mut egui::Ui, state: &mut VaultViewState) {
+    let id = search_field_id();
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+
+    ui.horizontal(|ui| {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut state.search)
+                .id(id)
+                .hint_text("Rechercher (Ctrl+F)")
+                .desired_width(ui.available_width() - 40.0),
+        );
+        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            state.clear_search();
+        }
+        if state.is_searching() && ui.small_button("✕").on_hover_text("Effacer la recherche").clicked() {
+            state.clear_search();
+        }
+    });
 }
 
 /// Arbre des groupes, dessiné récursivement. Les groupes ayant des
@@ -150,29 +199,42 @@ fn group_tree(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, r
     }
 }
 
-/// Liste des entrées du groupe : titre + utilisateur, un clic sélectionne.
-fn entry_list(ui: &mut egui::Ui, entries: &[EntrySummary], state: &mut VaultViewState) {
-    if entries.is_empty() {
-        ui.weak("Ce groupe ne contient aucune entrée.");
+/// Tableau d'entrées : titre + utilisateur (+ groupe pendant une
+/// recherche). Un clic sur le titre sélectionne l'entrée.
+fn entry_table<'a>(
+    ui: &mut egui::Ui,
+    rows: impl ExactSizeIterator<Item = (&'a EntrySummary, Option<&'a str>)>,
+    show_group: bool,
+    state: &mut VaultViewState,
+    empty_message: &str,
+) {
+    if rows.len() == 0 {
+        ui.weak(empty_message);
         return;
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Grid::new("entrees")
-            .num_columns(2)
+            .num_columns(if show_group { 3 } else { 2 })
             .striped(true)
             .spacing([16.0, 6.0])
             .show(ui, |ui| {
                 ui.strong("Titre");
                 ui.strong("Utilisateur");
+                if show_group {
+                    ui.strong("Groupe");
+                }
                 ui.end_row();
 
-                for entry in entries {
+                for (entry, group) in rows {
                     let selected = state.selected_entry == Some(entry.id);
                     let title = if entry.title.is_empty() { "(sans titre)" } else { entry.title.as_str() };
                     if ui.selectable_label(selected, title).clicked() {
                         state.select_entry(entry.id);
                     }
                     ui.label(&entry.username);
+                    if let Some(group) = group {
+                        ui.weak(group);
+                    }
                     ui.end_row();
                 }
             });
@@ -292,5 +354,20 @@ mod tests {
         state.select_entry(e2);
         assert_eq!(state.selected_entry(), Some(e2));
         assert!(!state.show_password);
+    }
+
+    #[test]
+    fn search_is_active_only_with_real_text() {
+        let mut state = VaultViewState::default();
+        assert!(!state.is_searching());
+
+        state.search = "   ".into();
+        assert!(!state.is_searching(), "des espaces ne lancent pas de recherche");
+
+        state.search = "mail".into();
+        assert!(state.is_searching());
+
+        state.clear_search();
+        assert!(!state.is_searching() && state.search.is_empty());
     }
 }
