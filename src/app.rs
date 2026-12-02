@@ -115,6 +115,10 @@ impl GestMdpApp {
                     Ok(message) => format!("{message} Pensez à enregistrer."),
                     Err(e) => format!("Erreur : {e}."),
                 });
+                // Une suppression peut faire disparaître un sous-groupe ou une
+                // entrée encore sélectionnés : on ne garde pas de sélection orpheline.
+                let db = vault.db();
+                state.forget_missing(|g| db.group(g).is_some(), |e| db.entry(e).is_some());
             }
         }
     }

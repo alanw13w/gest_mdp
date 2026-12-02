@@ -108,6 +108,20 @@ impl VaultViewState {
             self.selected_entry = None;
         }
     }
+
+    /// Oublie la sélection d'un groupe ou d'une entrée qui n'existe plus
+    /// (sous-groupe d'un groupe supprimé, corbeille vidée…). Appelée après
+    /// chaque modification de la base.
+    pub fn forget_missing(&mut self, group_exists: impl Fn(GroupId) -> bool, entry_exists: impl Fn(EntryId) -> bool) {
+        if self.selected_group.is_some_and(|g| !group_exists(g)) {
+            self.selected_group = None;
+            self.selected_entry = None;
+        }
+        if self.selected_entry.is_some_and(|e| !entry_exists(e)) {
+            self.selected_entry = None;
+            self.show_password = false;
+        }
+    }
 }
 
 /// Identifiant du champ de recherche (pour lui donner le focus avec Ctrl+F).
@@ -528,6 +542,29 @@ mod tests {
 
         state.entry_deleted(e1);
         assert_eq!(state.selected_entry(), None);
+    }
+
+    #[test]
+    fn selection_of_vanished_group_or_entry_is_forgotten() {
+        let mut state = VaultViewState::default();
+        let (root, sub, e) = (GroupId::new(), GroupId::new(), EntryId::new());
+        state.select_group(sub);
+        state.select_entry(e);
+
+        // Tout existe encore : rien ne change.
+        state.forget_missing(|_| true, |_| true);
+        assert_eq!((state.current_group(root), state.selected_entry()), (sub, Some(e)));
+
+        // Le sous-groupe a disparu (ex. corbeille vidée) : retour à la racine.
+        state.forget_missing(|g| g != sub, |_| true);
+        assert_eq!(state.current_group(root), root);
+        assert_eq!(state.selected_entry(), None);
+
+        // Seule l'entrée a disparu : le groupe reste sélectionné.
+        state.select_group(sub);
+        state.select_entry(e);
+        state.forget_missing(|_| true, |id| id != e);
+        assert_eq!((state.current_group(root), state.selected_entry()), (sub, None));
     }
 
     #[test]
