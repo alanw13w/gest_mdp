@@ -175,13 +175,23 @@ Notions Rust : récursivité sur structures arborescentes, itérateurs
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 4 - Recherche
+ÉTAPE 4 - Recherche                                               [TERMINÉE]
 --------------------------------------------------------------------------------
-[ ] Champ de recherche au-dessus de la liste
-[ ] Recherche insensible à la casse sur titre, utilisateur, URL
-[ ] Quand la recherche est active : résultats de TOUS les groupes (avec le
+[x] Champ de recherche au-dessus de la liste (Échap ou ✕ pour effacer)
+[x] Recherche insensible à la casse sur titre, utilisateur, URL
+    Plusieurs mots : chacun doit apparaître dans au moins un champ
+    (« bob mail » = bob ET mail)
+[x] Quand la recherche est active : résultats de TOUS les groupes (avec le
     nom du groupe affiché à côté)
-[ ] Raccourci Ctrl+F pour placer le curseur dans la recherche
+[x] Raccourci Ctrl+F pour placer le curseur dans la recherche
+[x] Comme KeePass : la corbeille et les groupes « exclus de la recherche »
+    (avec leurs sous-groupes) sont ignorés
+[x] Tests : 6 dans vault.rs (découpage en mots, casse/accents, tous les
+    groupes, tri, corbeille exclue…) + 1 dans vault_view.rs
+
+Pas de cache des résultats : la recherche est refaite à chaque image, ce
+qui est instantané sur une base de quelques centaines d'entrées (egui ne
+redessine qu'en cas d'événement). À revoir si une très grosse base rame.
 
 Critère de fin : taper « mail » retrouve les entrées concernées, où
 qu'elles soient.
