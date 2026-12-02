@@ -63,17 +63,21 @@ impl EntryEditor {
         matches!(self.target, EditTarget::New(_))
     }
 
-    /// Vérifie les champs et prépare l'écriture. Le titre est obligatoire
-    /// (une entrée sans titre est introuvable dans une liste).
+    /// Vérifie les champs et prépare l'écriture.
+    ///
+    /// - Une NOUVELLE entrée doit avoir un titre (sinon elle serait
+    ///   introuvable dans une liste).
+    /// - Une entrée existante peut rester sans titre : KeePass l'autorise, et
+    ///   on doit pouvoir en changer le mot de passe sans lui en inventer un.
+    /// - Le titre est gardé tel quel (pas de suppression des espaces) : sinon
+    ///   « Valider » sans rien toucher modifierait un titre comme « Banque »
+    ///   suivi d'un espace, et créerait une version inutile dans l'historique.
     pub fn submit(&mut self) -> Option<EditorOutcome> {
-        let title = self.fields.title.trim();
-        if title.is_empty() {
+        if self.is_new() && self.fields.title.trim().is_empty() {
             self.error = Some("Le titre est obligatoire.".into());
             return None;
         }
-        let mut fields = self.fields.clone();
-        fields.title = title.to_owned();
-        Some(EditorOutcome::Save(self.target, fields))
+        Some(EditorOutcome::Save(self.target, self.fields.clone()))
     }
 }
 
@@ -169,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn title_is_required() {
+    fn new_entry_requires_a_title() {
         let mut e = EntryEditor::new_entry(GroupId::new());
         e.fields.title = "   ".into();
         assert!(e.submit().is_none());
@@ -177,14 +181,23 @@ mod tests {
     }
 
     #[test]
-    fn submit_trims_title_and_keeps_target() {
+    fn existing_untitled_entry_can_be_saved() {
+        let mut e = EntryEditor::edit(EntryId::new(), &details("", "ancien"));
+        e.fields.password = Zeroizing::new("nouveau".into());
+        assert!(matches!(e.submit(), Some(EditorOutcome::Save(..))));
+    }
+
+    #[test]
+    fn unchanged_fields_are_submitted_exactly_as_loaded() {
+        // Titre avec espaces (possible dans KeePass) : surtout ne pas le
+        // « nettoyer », sinon Valider sans rien toucher modifierait l'entrée.
         let id = EntryId::new();
-        let mut e = EntryEditor::edit(id, &details("  Banque  ", "secret"));
+        let loaded = details("  Banque  ", "secret");
+        let mut e = EntryEditor::edit(id, &loaded);
         let Some(EditorOutcome::Save(target, fields)) = e.submit() else {
             panic!("Save attendu");
         };
         assert_eq!(target, EditTarget::Existing(id));
-        assert_eq!(fields.title, "Banque");
-        assert_eq!(fields.password.as_str(), "secret");
+        assert!(fields == EntryFields::from(&loaded));
     }
 }
