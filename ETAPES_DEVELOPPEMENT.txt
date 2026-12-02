@@ -120,7 +120,7 @@ dessus puis de taper le mot de passe maître.
     et un bouton ✕ pour le retirer de la liste
 [x] Bouton « Choisir… » toujours disponible pour un autre fichier
 [x] Sauvegarde de la liste entre deux lancements : persistance d'eframe
-    (feature « persistence », fichier %APPDATA%Gest MDPdatapp.ron)
+    (feature « persistence », fichier %APPDATA%\Gest MDP\data\app.ron)
 
 Sécurité : on ne mémorise QUE les chemins des fichiers, jamais un mot de
 passe ni aucun contenu de la base.
