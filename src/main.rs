@@ -16,7 +16,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "Gest MDP",
+        app::APP_NAME,
         options,
         Box::new(|_cc| Ok(Box::<app::GestMdpApp>::default())),
     )
