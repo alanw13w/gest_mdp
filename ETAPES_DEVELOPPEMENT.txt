@@ -13,7 +13,10 @@ PRINCIPES QUI GUIDENT L'ORDRE DES ÉTAPES
    quelque chose de plus qu'avant. Jamais de « gros chantier » ouvert.
 4. KeePassXC sert d'arbitre : toute base créée ou modifiée par Gest MDP doit
    s'ouvrir sans erreur dans KeePassXC, et inversement.
-5. On ne travaille JAMAIS sur une vraie base de mots de passe : uniquement des
+5. Chaque étape livre ses tests unitaires (`cargo test` vert avant commit).
+   Pour que l'interface reste testable, la logique (validation, filtrage,
+   génération…) vit dans des fonctions pures hors du code egui.
+6. On ne travaille JAMAIS sur une vraie base de mots de passe : uniquement des
    bases de test (ex. dossier tests/donnees/, ignoré par git via *.kdbx).
 
 Architecture rappel :
