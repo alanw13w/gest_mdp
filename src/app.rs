@@ -65,6 +65,7 @@ impl GestMdpApp {
     /// Appelé une fois au démarrage : relit la liste des bases récentes et
     /// présélectionne la dernière utilisée.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        ui::theme::install(&cc.egui_ctx);
         let recent: RecentFiles = cc
             .storage
             .and_then(|storage| eframe::get_value(storage, RECENT_KEY))

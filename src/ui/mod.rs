@@ -6,6 +6,7 @@
 
 pub mod dialogs;
 pub mod entry_editor;
+pub mod theme;
 pub mod unlock;
 pub mod unsaved;
 pub mod vault_view;
