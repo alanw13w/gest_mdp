@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 use crate::recent::RecentFiles;
 use crate::ui::entry_editor::EditTarget;
 use crate::ui::vault_view::{VaultAction, VaultViewState};
+use crate::ui::unsaved::{self, PendingExit};
 use crate::ui::{self, unlock::UnlockAction};
 use crate::vault::{Deletion, Vault, VaultError};
 
@@ -40,6 +41,13 @@ pub struct GestMdpApp {
     status: Option<String>,
     /// Titre actuellement affiché par la fenêtre.
     window_title: String,
+    /// Question « Enregistrer les modifications ? » en cours, avec ce que
+    /// l'utilisateur voulait faire (verrouiller ou fermer).
+    exit_prompt: Option<PendingExit>,
+    /// Échec d'enregistrement à afficher dans cette question.
+    exit_prompt_error: Option<String>,
+    /// La fermeture a été confirmée : ne plus l'intercepter.
+    allow_close: bool,
 }
 
 impl GestMdpApp {
@@ -57,6 +65,62 @@ impl GestMdpApp {
             recent,
             status: None,
             window_title: APP_NAME.to_owned(),
+            exit_prompt: None,
+            exit_prompt_error: None,
+            allow_close: false,
+        }
+    }
+
+    fn has_unsaved_changes(&self) -> bool {
+        self.vault.as_ref().is_some_and(Vault::is_dirty)
+    }
+
+    /// Verrouille : détruire le Vault efface la clé (mot de passe maître)
+    /// de la mémoire.
+    fn lock(&mut self) {
+        self.vault = None;
+        self.screen = Screen::Locked(locked_form(&self.recent));
+        self.status = None;
+    }
+
+    /// Intercepte la fermeture de la fenêtre s'il reste des modifications
+    /// non enregistrées, et pose la question à la place.
+    fn intercept_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.has_unsaved_changes() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.exit_prompt = Some(PendingExit::Close);
+        }
+    }
+
+    /// Affiche la question « Enregistrer ? » si elle est en cours, et
+    /// exécute la réponse.
+    fn exit_prompt_ui(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.exit_prompt else { return };
+        let Some(choice) = unsaved::show(ctx, pending, self.exit_prompt_error.as_deref()) else {
+            return;
+        };
+
+        let vault = &mut self.vault;
+        let save = || match vault {
+            Some(v) => v.save().map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
+        match unsaved::resolve(choice, save) {
+            Ok(proceed) => {
+                self.exit_prompt = None;
+                self.exit_prompt_error = None;
+                if proceed {
+                    match pending {
+                        PendingExit::Lock => self.lock(),
+                        PendingExit::Close => {
+                            self.allow_close = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    }
+                }
+            }
+            // Enregistrement raté : la question reste affichée avec l'erreur.
+            Err(message) => self.exit_prompt_error = Some(message),
         }
     }
 }
@@ -108,7 +172,7 @@ impl GestMdpApp {
         }
     }
 
-    fn handle_vault(&mut self, _ctx: &egui::Context, action: VaultAction) {
+    fn handle_vault(&mut self, action: VaultAction) {
         match action {
             VaultAction::Save => {
                 if let Some(vault) = &mut self.vault {
@@ -119,10 +183,11 @@ impl GestMdpApp {
                 }
             }
             VaultAction::Lock => {
-                // Détruire le Vault efface la clé (mot de passe maître) de la mémoire.
-                self.vault = None;
-                self.screen = Screen::Locked(locked_form(&self.recent));
-                self.status = None;
+                if self.has_unsaved_changes() {
+                    self.exit_prompt = Some(PendingExit::Lock);
+                } else {
+                    self.lock();
+                }
             }
             VaultAction::CopyToClipboard(secret) => {
                 self.status = Some(match crate::clipboard::copy(&secret) {
@@ -203,6 +268,7 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
 impl eframe::App for GestMdpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.intercept_close(&ctx);
 
         // Barre d'état en bas de la fenêtre (les panneaux latéraux doivent
         // être ajoutés avant le panneau central).
@@ -261,9 +327,10 @@ impl eframe::App for GestMdpApp {
             self.screen = screen;
         }
         if let Some(action) = vault_action {
-            self.handle_vault(&ctx, action);
+            self.handle_vault(action);
         }
 
+        self.exit_prompt_ui(&ctx);
         self.sync_window_title(&ctx);
     }
 
