@@ -158,10 +158,16 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
     let root = vault.root_id();
     let bin = vault.recycle_bin();
 
+    // Ctrl+S = Enregistrer (pas pendant l'édition : la modification en
+    // cours n'est pas encore dans la base).
+    if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
+        action = Some(VaultAction::Save);
+    }
+
     egui::Panel::top("barre").show(ui, |ui| {
         ui.add_enabled_ui(!editing, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Enregistrer").clicked() {
+                if ui.button("Enregistrer").on_hover_text("Ctrl+S").clicked() {
                     action = Some(VaultAction::Save);
                 }
                 if ui.button("Verrouiller").clicked() {

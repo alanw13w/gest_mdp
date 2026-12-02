@@ -38,6 +38,8 @@ pub struct GestMdpApp {
     recent: RecentFiles,
     /// Dernier message d'erreur/info à afficher en bas de fenêtre.
     status: Option<String>,
+    /// Titre actuellement affiché par la fenêtre.
+    window_title: String,
 }
 
 impl GestMdpApp {
@@ -54,6 +56,7 @@ impl GestMdpApp {
             vault: None,
             recent,
             status: None,
+            window_title: APP_NAME.to_owned(),
         }
     }
 }
@@ -74,16 +77,38 @@ fn open_or_create(path: PathBuf, password: Zeroizing<String>, create: bool) -> R
     }
 }
 
-/// « Perso.kdbx - Gest MDP »
-fn window_title(vault: &Vault) -> String {
-    match vault.path().file_name() {
-        Some(name) => format!("{} - {APP_NAME}", name.to_string_lossy()),
+/// Titre de la fenêtre : « Perso.kdbx - Gest MDP », précédé de « * » s'il
+/// y a des modifications non enregistrées (convention des éditeurs).
+/// Sans base ouverte : « Gest MDP ».
+fn window_title(file_name: Option<&str>, dirty: bool) -> String {
+    match file_name {
+        Some(name) => {
+            let star = if dirty { "* " } else { "" };
+            format!("{star}{name} - {APP_NAME}")
+        }
         None => APP_NAME.to_owned(),
     }
 }
 
 impl GestMdpApp {
-    fn handle_vault(&mut self, ctx: &egui::Context, action: VaultAction) {
+    /// Met le titre de la fenêtre à jour s'il a changé (base ouverte,
+    /// modifiée, enregistrée, verrouillée). Calculé à chaque image à partir
+    /// de l'état réel : il ne peut pas être désynchronisé.
+    fn sync_window_title(&mut self, ctx: &egui::Context) {
+        let title = match &self.vault {
+            Some(vault) => {
+                let name = vault.path().file_name().map(|n| n.to_string_lossy());
+                window_title(name.as_deref(), vault.is_dirty())
+            }
+            None => window_title(None, false),
+        };
+        if title != self.window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
+        }
+    }
+
+    fn handle_vault(&mut self, _ctx: &egui::Context, action: VaultAction) {
         match action {
             VaultAction::Save => {
                 if let Some(vault) = &mut self.vault {
@@ -98,7 +123,6 @@ impl GestMdpApp {
                 self.vault = None;
                 self.screen = Screen::Locked(locked_form(&self.recent));
                 self.status = None;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_owned()));
             }
             VaultAction::CopyToClipboard(secret) => {
                 self.status = Some(match crate::clipboard::copy(&secret) {
@@ -216,7 +240,6 @@ impl eframe::App for GestMdpApp {
                 if let Some((path, password, create)) = request {
                     match open_or_create(path, password, create) {
                         Ok(vault) => {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title(&vault)));
                             // Retenue seulement après une ouverture réussie.
                             self.recent.push(vault.path());
                             self.vault = Some(vault);
@@ -240,11 +263,25 @@ impl eframe::App for GestMdpApp {
         if let Some(action) = vault_action {
             self.handle_vault(&ctx, action);
         }
+
+        self.sync_window_title(&ctx);
     }
 
     /// Appelé par eframe à la fermeture (et toutes les 30 s) : on y
     /// sauvegarde la liste des bases récentes. Jamais de mot de passe ici.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, RECENT_KEY, &self.recent);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_title_shows_file_and_unsaved_marker() {
+        assert_eq!(window_title(None, false), "Gest MDP");
+        assert_eq!(window_title(Some("Perso.kdbx"), false), "Perso.kdbx - Gest MDP");
+        assert_eq!(window_title(Some("Perso.kdbx"), true), "* Perso.kdbx - Gest MDP");
     }
 }
