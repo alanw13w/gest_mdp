@@ -103,6 +103,40 @@ emprunts mutables (&mut) entre app.rs et ui/.
 
 
 --------------------------------------------------------------------------------
+ÉTAPE 2b - Bases récentes (se souvenir des fichiers ouverts)
+--------------------------------------------------------------------------------
+Objectif : ne plus devoir rechercher le fichier à chaque lancement.
+L'application retient les bases ouvertes ou créées ; il suffit de cliquer
+dessus puis de taper le mot de passe maître.
+
+[ ] Au démarrage, la dernière base utilisée est déjà sélectionnée et le
+    curseur est dans le champ mot de passe -> on tape le mot de passe + Entrée
+[ ] Liste « Bases récentes » sur l'écran de déverrouillage (5 maximum,
+    la plus récente en haut) : un clic sélectionne le fichier
+[ ] Une base n'est ajoutée à la liste qu'après une ouverture/création
+    RÉUSSIE (pas après un mauvais mot de passe)
+[ ] Pas de doublon : rouvrir une base la remonte en tête de liste
+[ ] Fichier déplacé ou supprimé : affiché grisé avec « introuvable »,
+    et un bouton ✕ pour le retirer de la liste
+[ ] Bouton « Choisir… » toujours disponible pour un autre fichier
+[ ] Sauvegarde de la liste entre deux lancements : persistance d'eframe
+    (feature « persistence », fichier dans %APPDATA%\Gest MDP)
+
+Sécurité : on ne mémorise QUE les chemins des fichiers, jamais un mot de
+passe ni aucun contenu de la base.
+
+Tests unitaires : logique de la liste dans une structure pure
+(RecentFiles) -> ajout en tête, pas de doublon (y compris casse différente
+du chemin sous Windows), limite à 5, retrait d'un élément.
+
+Critère de fin : je ferme l'application, je la relance, la base de test
+est déjà sélectionnée ; je tape `test` + Entrée et elle s'ouvre.
+
+Notions Rust : sérialisation avec serde (Serialize / Deserialize),
+VecDeque ou Vec, trait eframe::App::save (sauvegarde à la fermeture).
+
+
+--------------------------------------------------------------------------------
 ÉTAPE 3 - Consultation (lecture seule)
 --------------------------------------------------------------------------------
 Objectif : naviguer dans une base sans pouvoir la modifier.
@@ -221,8 +255,6 @@ Instant / Duration, ctx.request_repaint_after().
 --------------------------------------------------------------------------------
 ÉTAPE 9 - Finitions
 --------------------------------------------------------------------------------
-[ ] Liste des fichiers récents (persistance eframe, feature « persistence »)
-    -> uniquement les chemins, jamais de mot de passe
 [ ] Icône de l'application et titre de fenêtre
 [ ] Raccourcis clavier récapitulés (Ctrl+S, Ctrl+F, Ctrl+L verrouiller,
     Ctrl+N nouvelle entrée, Ctrl+C copier le mot de passe)
