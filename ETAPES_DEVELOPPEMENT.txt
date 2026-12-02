@@ -141,18 +141,27 @@ VecDeque ou Vec, trait eframe::App::save (sauvegarde à la fermeture).
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 3 - Consultation (lecture seule)
+ÉTAPE 3 - Consultation (lecture seule)                            [TERMINÉE]
 --------------------------------------------------------------------------------
 Objectif : naviguer dans une base sans pouvoir la modifier.
 
-[ ] Disposition en 3 zones :
+[x] Disposition en 3 zones :
       | Groupes (arbre) | Entrées du groupe | Détail de l'entrée |
-[ ] Arborescence des groupes (fonction récursive, groupes repliables)
-[ ] Liste des entrées du groupe sélectionné (titre + utilisateur)
-[ ] Détail : titre, utilisateur, mot de passe masqué (bouton « afficher »),
-    URL, notes, date de modification
-[ ] Boutons « Copier l'utilisateur » / « Copier le mot de passe »
-[ ] Barre du haut : nom du fichier, Enregistrer, Verrouiller
+[x] Arborescence des groupes (fonction récursive, groupes repliables)
+[x] Liste des entrées du groupe sélectionné (titre + utilisateur), triée
+    par titre sans tenir compte de la casse
+[x] Détail : titre, utilisateur, mot de passe masqué (bouton « afficher »),
+    URL (cliquable), notes, date de modification (convertie en heure locale,
+    KeePass stocke en UTC)
+[x] Boutons « Copier l'utilisateur » / « Copier le mot de passe »
+[x] Barre du haut : nom du fichier, Enregistrer, Verrouiller
+[x] Lecture dans vault.rs (group_tree, entries_in, entry_details) : l'UI
+    ne voit jamais les types de la bibliothèque. 5 tests + 3 tests sur la
+    sélection (VaultViewState).
+
+Vérifié dans l'application : base KeePassXC ouverte, groupe « Internet »
+puis entrée « Exemple » sélectionnés, Afficher/Masquer et Copier OK
+(presse-papiers = mot de passe, message dans la barre d'état).
 
 Choix technique : comment « désigner » une entrée sélectionnée ? Stocker
 son identifiant (UUID) plutôt qu'une référence -> évite les conflits avec
