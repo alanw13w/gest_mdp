@@ -311,15 +311,27 @@ Notions Rust : logique pure testable, crates externes, f64::log2.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 8 - Sécurité et confort
+ÉTAPE 8 - Sécurité et confort                                    [TERMINÉE]
 --------------------------------------------------------------------------------
-[ ] Effacer le presse-papiers après ~20 s (seulement si son contenu est
-    toujours celui qu'on a copié)
-[ ] Verrouillage automatique après X minutes d'inactivité
-[ ] Déchiffrement / chiffrement dans un thread séparé + indicateur
-    « Ouverture… » -> la fenêtre ne gèle plus (corrige l'étape 2)
-[ ] Vérifier que les mots de passe ne passent jamais dans les logs / messages
+[x] Effacer le presse-papiers après ~20 s (seulement si son contenu est
+    toujours celui qu'on a copié) ; aussi au verrouillage et à la
+    fermeture ; exclu de l'historique Windows (Win+V) et du cloud
+    -> ClipboardTimer (4 tests). Vérifié : vide 22 s après la copie.
+[x] Verrouillage automatique après 5 minutes d'inactivité
+    (GEST_MDP_VERROUILLAGE_S=10 pour essayer) ; contrôlé dans App::logic,
+    qui tourne aussi fenêtre réduite. S'il y a des modifications non
+    enregistrées : on ne les jette pas, la question « Enregistrer ? »
+    s'affiche à la place (la base reste alors ouverte : choix « ne pas
+    perdre de données » plutôt que « verrouiller coûte que coûte »).
+    -> IdleTimer (4 tests). Vérifié avec un délai de 8 s.
+[x] Déchiffrement dans un thread séparé + indicateur « Ouverture de la
+    base… » -> la fenêtre ne gèle plus (corrige l'étape 2). Résultat par
+    canal mpsc. 2 tests. L'enregistrement reste dans le thread de
+    l'interface (~0,25 s, imperceptible).
+[x] Vérifier que les mots de passe ne passent jamais dans les logs / messages
     d'erreur, et sont en Zeroizing<String> partout où c'est possible
+    -> aucun type contenant un secret n'implémente Debug ; messages
+    d'erreur sans secret ; pas de println! hors tests manuels.
 
 Limite à connaître : egui et la bibliothèque keepass copient les chaînes en
 interne ; zeroize réduit l'exposition en mémoire mais ne l'élimine pas.
