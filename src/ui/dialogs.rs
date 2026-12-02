@@ -72,6 +72,15 @@ pub struct DialogUi {
     focused: bool,
 }
 
+impl DialogUi {
+    /// Saisie refusée : on affiche l'erreur et on remet le curseur dans le
+    /// champ (Entrée le lui avait retiré) pour que l'on puisse corriger.
+    fn reject(&mut self, message: String) {
+        self.error = Some(message);
+        self.focused = false;
+    }
+}
+
 /// Dessine le dialogue.
 pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> DialogResult {
     let mut cancel = false;
@@ -132,7 +141,7 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> Dia
         return match dialog.confirm() {
             Ok(action) => DialogResult::Confirmed(action),
             Err(message) => {
-                state.error = Some(message);
+                state.reject(message);
                 DialogResult::Pending
             }
         };
@@ -154,6 +163,14 @@ fn deletion_note(ui: &mut egui::Ui, permanent: bool, to_bin: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_input_shows_error_and_refocuses_the_field() {
+        let mut ui = DialogUi { error: None, focused: true };
+        ui.reject("Le nom ne peut pas être vide.".into());
+        assert_eq!(ui.error.as_deref(), Some("Le nom ne peut pas être vide."));
+        assert!(!ui.focused, "le focus sera redonné au champ à la prochaine image");
+    }
 
     #[test]
     fn group_name_is_trimmed_and_required() {
