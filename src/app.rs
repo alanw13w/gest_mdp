@@ -112,61 +112,66 @@ impl eframe::App for GestMdpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            // Écran à afficher à la prochaine image, si on doit en changer.
-            // On ne peut pas remplacer `self.screen` pendant le `match`, car
-            // `form` / `state` l'empruntent encore.
-            let mut next_screen = None;
-            let mut vault_action = None;
-
-            match &mut self.screen {
-                Screen::Locked(form) => {
-                    let request = match ui::unlock::show(ui, form, &self.recent) {
-                        Some(UnlockAction::Forget(path)) => {
-                            self.recent.remove(&path);
-                            None
-                        }
-                        Some(UnlockAction::Open { path, password }) => Some((path, password, false)),
-                        Some(UnlockAction::Create { path, password }) => Some((path, password, true)),
-                        None => None,
-                    };
-
-                    // `form` emprunte `self.screen` ; on ne touche donc ici qu'aux
-                    // AUTRES champs (vault, recent, status) : Rust accepte ces
-                    // emprunts de champs distincts.
-                    if let Some((path, password, create)) = request {
-                        match open_or_create(path, password, create) {
-                            Ok(vault) => {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title(&vault)));
-                                // Retenue seulement après une ouverture réussie.
-                                self.recent.push(vault.path());
-                                self.vault = Some(vault);
-                                self.status = None;
-                                next_screen = Some(Screen::Unlocked(Default::default()));
-                            }
-                            Err(message) => form.fail(message),
-                        }
-                    }
-                }
-                Screen::Unlocked(state) => {
-                    if let Some(vault) = &mut self.vault {
-                        vault_action = ui::vault_view::show(ui, state, vault);
-                    }
-                }
-            }
-
-            if let Some(screen) = next_screen {
-                self.screen = screen;
-            }
-            if let Some(action) = vault_action {
-                self.handle_vault(&ctx, action);
-            }
-
-            if let Some(status) = &self.status {
-                ui.separator();
+        // Barre d'état en bas de la fenêtre (les panneaux latéraux doivent
+        // être ajoutés avant le panneau central).
+        if let Some(status) = &self.status {
+            egui::Panel::bottom("statut").show(ui, |ui| {
                 ui.label(status);
+            });
+        }
+
+        // Écran à afficher à la prochaine image, si on doit en changer.
+        // On ne peut pas remplacer `self.screen` pendant le `match`, car
+        // `form` / `state` l'empruntent encore.
+        let mut next_screen = None;
+        let mut vault_action = None;
+
+        match &mut self.screen {
+            Screen::Locked(form) => {
+                let recent = &self.recent;
+                let request = egui::CentralPanel::default()
+                    .show(ui, |ui| ui::unlock::show(ui, form, recent))
+                    .inner;
+                let request = match request {
+                    Some(UnlockAction::Forget(path)) => {
+                        self.recent.remove(&path);
+                        None
+                    }
+                    Some(UnlockAction::Open { path, password }) => Some((path, password, false)),
+                    Some(UnlockAction::Create { path, password }) => Some((path, password, true)),
+                    None => None,
+                };
+
+                // `form` emprunte `self.screen` ; on ne touche donc ici qu'aux
+                // AUTRES champs (vault, recent, status) : Rust accepte ces
+                // emprunts de champs distincts.
+                if let Some((path, password, create)) = request {
+                    match open_or_create(path, password, create) {
+                        Ok(vault) => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title(&vault)));
+                            // Retenue seulement après une ouverture réussie.
+                            self.recent.push(vault.path());
+                            self.vault = Some(vault);
+                            self.status = None;
+                            next_screen = Some(Screen::Unlocked(Default::default()));
+                        }
+                        Err(message) => form.fail(message),
+                    }
+                }
             }
-        });
+            Screen::Unlocked(state) => {
+                if let Some(vault) = &self.vault {
+                    vault_action = ui::vault_view::show(ui, state, vault);
+                }
+            }
+        }
+
+        if let Some(screen) = next_screen {
+            self.screen = screen;
+        }
+        if let Some(action) = vault_action {
+            self.handle_vault(&ctx, action);
+        }
     }
 
     /// Appelé par eframe à la fermeture (et toutes les 30 s) : on y
