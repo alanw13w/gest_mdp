@@ -256,13 +256,26 @@ mutable, conception d'une « copie de travail ».
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 6 - Modifications non enregistrées
+ÉTAPE 6 - Modifications non enregistrées                          [TERMINÉE]
 --------------------------------------------------------------------------------
-[ ] Indicateur « modifié » (dirty) dans Vault, remis à zéro après save()
-[ ] Afficher « * » dans le titre de la fenêtre quand il y a des changements
-[ ] Ctrl+S = enregistrer
-[ ] Avant Verrouiller ou fermeture de la fenêtre avec des changements :
+[x] Indicateur « modifié » (dirty) dans Vault, remis à zéro après save()
+    (levé seulement si une opération change vraiment la base ; reste levé
+    si l'enregistrement échoue) - 4 tests
+[x] Afficher « * » dans le titre de la fenêtre quand il y a des changements
+    (titre recalculé à chaque image depuis l'état réel) - 1 test
+[x] Ctrl+S = enregistrer (inactif pendant l'édition d'une entrée)
+[x] Avant Verrouiller ou fermeture de la fenêtre avec des changements :
     demander « Enregistrer / Ne pas enregistrer / Annuler »
+    Si l'enregistrement échoue, on reste et l'erreur s'affiche dans la
+    question (Échap = Annuler). Décision testée (unsaved::resolve) - 4 tests
+
+Vérifié dans l'application : « * » après un renommage, question au
+verrouillage et à la fermeture, erreur affichée (base KDBX 3), Annuler,
+« Ne pas enregistrer » ferme bien la fenêtre.
+
+Limite connue : une modification tapée dans l'éditeur d'entrée mais pas
+encore validée (Valider) n'est pas comptée : fermer la fenêtre pendant
+l'édition la perd sans question.
 
 Critère de fin : impossible de perdre des modifications par inadvertance.
 
