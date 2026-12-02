@@ -69,6 +69,10 @@ pub struct Vault {
     key: DatabaseKey,
     /// Base déchiffrée en mémoire.
     db: Database,
+    /// Vrai si la base en mémoire contient des modifications pas encore
+    /// enregistrées sur disque. Levé par chaque modification réussie,
+    /// baissé par `save()`.
+    dirty: bool,
 }
 
 impl Vault {
@@ -85,7 +89,7 @@ impl Vault {
         let key = DatabaseKey::new().with_password(password);
         let db = Database::parse(&data, key.clone()).map_err(|e| open_error(e, &data))?;
 
-        Ok(Self { path: path.to_owned(), key, db })
+        Ok(Self { path: path.to_owned(), key, db, dirty: false })
     }
 
     /// Crée une nouvelle base vide (KDBX 4, Argon2id) et l'écrit sur disque.
@@ -127,6 +131,7 @@ impl Vault {
             path: path.to_owned(),
             key: DatabaseKey::new().with_password(password),
             db,
+            dirty: false,
         };
         vault.save()?;
         Ok(vault)
@@ -158,7 +163,13 @@ impl Vault {
             fs::copy(&self.path, &bak)?;
         }
         fs::rename(&tmp, &self.path)?;
+        self.dirty = false;
         Ok(())
+    }
+
+    /// Des modifications attendent-elles d'être enregistrées ?
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
     }
 
     fn write_to(&self, target: &Path) -> Result<(), VaultError> {
@@ -181,8 +192,10 @@ impl Vault {
         &self.db
     }
 
-    /// Accès en écriture (ajout / modification / suppression d'entrées).
+    /// Accès direct en écriture. Par prudence, on considère que la base est
+    /// alors modifiée.
     pub fn db_mut(&mut self) -> &mut Database {
+        self.dirty = true;
         &mut self.db
     }
 }
@@ -407,7 +420,9 @@ impl Vault {
             let value = field_value(None, key, text);
             entry.set(key, value);
         }
-        Ok(entry.id())
+        let id = entry.id();
+        self.dirty = true;
+        Ok(id)
     }
 
     /// Met à jour les champs standards d'une entrée existante. L'ancienne
@@ -433,6 +448,7 @@ impl Vault {
                 e.set(key, value);
             }
         });
+        self.dirty = true;
         Ok(true)
     }
 
@@ -441,19 +457,21 @@ impl Vault {
     pub fn delete_entry(&mut self, id: EntryId) -> Result<Deletion, VaultError> {
         let parent = self.db.entry(id).ok_or(VaultError::Missing)?.parent().id();
 
-        match self.recycle_bin_for_deletion(parent) {
+        let deletion = match self.recycle_bin_for_deletion(parent) {
             Some(bin) => {
                 let mut entry = self.db.entry_mut(id).ok_or(VaultError::Missing)?;
                 entry.move_to(bin).map_err(|_| VaultError::Missing)?;
                 entry.times.location_changed = Some(Times::now());
-                Ok(Deletion::MovedToRecycleBin)
+                Deletion::MovedToRecycleBin
             }
             None => {
                 let mut entry = self.db.entry_mut(id).ok_or(VaultError::Missing)?;
                 entry.track_changes().remove();
-                Ok(Deletion::Permanent)
+                Deletion::Permanent
             }
-        }
+        };
+        self.dirty = true;
+        Ok(deletion)
     }
 
     /// Crée un sous-groupe de `parent` et renvoie son identifiant.
@@ -461,7 +479,9 @@ impl Vault {
         let mut parent = self.db.group_mut(parent).ok_or(VaultError::Missing)?;
         let mut group = parent.add_group();
         group.name = name.to_owned();
-        Ok(group.id())
+        let id = group.id();
+        self.dirty = true;
+        Ok(id)
     }
 
     pub fn rename_group(&mut self, id: GroupId, name: &str) -> Result<(), VaultError> {
@@ -469,6 +489,7 @@ impl Vault {
         if group.name != name {
             group.name = name.to_owned();
             group.times.last_modification = Some(Times::now());
+            self.dirty = true;
         }
         Ok(())
     }
@@ -514,6 +535,7 @@ impl Vault {
             self.db.meta.recyclebin_uuid = None;
             self.db.meta.recyclebin_changed = Some(Times::now());
         }
+        self.dirty = true;
         Ok(deletion)
     }
 
@@ -536,6 +558,9 @@ impl Vault {
             if let Some(mut g) = self.db.group_mut(id) {
                 let _ = g.track_changes().remove();
             }
+        }
+        if count > 0 {
+            self.dirty = true;
         }
         count
     }
@@ -1015,6 +1040,81 @@ mod tests {
 
         assert_eq!(vault.delete_group(archives).unwrap(), Deletion::Permanent);
         assert_eq!(vault.db().meta.recyclebin_uuid, None);
+    }
+
+    #[test]
+    fn freshly_opened_or_created_vault_is_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("propre.kdbx");
+        assert!(!create_fast(&path).is_dirty());
+        assert!(!Vault::open(&path, PASSWORD).unwrap().is_dirty());
+    }
+
+    #[test]
+    fn every_real_change_marks_dirty_and_save_clears_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, mail_id) = sample(dir.path());
+        vault.save().unwrap();
+        assert!(!vault.is_dirty());
+
+        // Chaque opération qui change quelque chose lève l'indicateur…
+        let check = |vault: &mut Vault, what: &str, op: &dyn Fn(&mut Vault)| {
+            op(vault);
+            assert!(vault.is_dirty(), "{what} doit marquer la base comme modifiée");
+            vault.save().unwrap();
+            assert!(!vault.is_dirty(), "save() doit effacer l'indicateur");
+        };
+        check(&mut vault, "add_entry", &|v| {
+            v.add_entry(internet_id, &fields("Wifi", "", "")).unwrap();
+        });
+        check(&mut vault, "update_entry", &|v| {
+            v.update_entry(mail_id, &fields("mail", "autre", "x")).unwrap();
+        });
+        check(&mut vault, "add_group", &|v| {
+            v.add_group(internet_id, "Perso").unwrap();
+        });
+        check(&mut vault, "rename_group", &|v| v.rename_group(internet_id, "Web").unwrap());
+        check(&mut vault, "delete_entry", &|v| {
+            v.delete_entry(mail_id).unwrap();
+        });
+        check(&mut vault, "empty_recycle_bin", &|v| {
+            assert_eq!(v.empty_recycle_bin(), 1);
+        });
+        let perso = vault.add_group(internet_id, "Temporaire").unwrap();
+        vault.save().unwrap();
+        check(&mut vault, "delete_group", &|v| {
+            v.delete_group(perso).unwrap();
+        });
+    }
+
+    #[test]
+    fn no_op_or_failed_operations_leave_vault_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, mail_id) = sample(dir.path());
+        vault.save().unwrap();
+
+        let same = EntryFields::from(&vault.entry_details(mail_id).unwrap());
+        assert!(!vault.update_entry(mail_id, &same).unwrap());
+        vault.rename_group(internet_id, "Internet").unwrap(); // même nom
+        assert_eq!(vault.empty_recycle_bin(), 0); // pas de corbeille
+        assert!(vault.add_entry(GroupId::new(), &fields("x", "", "")).is_err());
+        assert!(vault.delete_group(vault.root_id()).is_err());
+        assert!(vault.delete_entry(EntryId::new()).is_err());
+
+        assert!(!vault.is_dirty());
+    }
+
+    #[test]
+    fn failed_save_keeps_changes_marked_as_unsaved() {
+        // KDBX 3 : la bibliothèque ne sait pas l'enregistrer.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kdbx3.kdbx");
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx"), &path).unwrap();
+        let mut vault = Vault::open(&path, "test").unwrap();
+
+        vault.add_group(vault.root_id(), "Nouveau").unwrap();
+        assert!(vault.save().is_err());
+        assert!(vault.is_dirty(), "les modifications ne sont toujours pas sur disque");
     }
 
     #[test]
