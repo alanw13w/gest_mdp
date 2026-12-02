@@ -5,10 +5,12 @@
 //! (ouvrir la base, sauvegarder, copier…). L'UI ne touche jamais au disque.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use eframe::egui;
 use zeroize::Zeroizing;
 
+use crate::clipboard::{self, CLEAR_AFTER, ClipboardTimer};
 use crate::recent::RecentFiles;
 use crate::ui::entry_editor::EditTarget;
 use crate::ui::vault_view::{VaultAction, VaultViewState};
@@ -48,6 +50,8 @@ pub struct GestMdpApp {
     exit_prompt_error: Option<String>,
     /// La fermeture a été confirmée : ne plus l'intercepter.
     allow_close: bool,
+    /// Effacement automatique du dernier secret copié.
+    clipboard: ClipboardTimer,
 }
 
 impl GestMdpApp {
@@ -68,6 +72,7 @@ impl GestMdpApp {
             exit_prompt: None,
             exit_prompt_error: None,
             allow_close: false,
+            clipboard: ClipboardTimer::default(),
         }
     }
 
@@ -76,11 +81,32 @@ impl GestMdpApp {
     }
 
     /// Verrouille : détruire le Vault efface la clé (mot de passe maître)
-    /// de la mémoire.
+    /// de la mémoire. Un secret encore dans le presse-papiers est effacé.
     fn lock(&mut self) {
         self.vault = None;
         self.screen = Screen::Locked(locked_form(&self.recent));
         self.status = None;
+        self.clear_clipboard_now();
+    }
+
+    /// Efface le presse-papiers à l'échéance, et demande à egui de se
+    /// réveiller à temps (sinon il ne redessine que sur un événement).
+    fn tick_clipboard(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        if let Some(secret) = self.clipboard.take_due(now)
+            && matches!(clipboard::clear_if_unchanged(&secret), Ok(true))
+        {
+            self.status = Some("Presse-papiers effacé.".to_owned());
+        }
+        if let Some(remaining) = self.clipboard.remaining(now) {
+            ctx.request_repaint_after(remaining);
+        }
+    }
+
+    fn clear_clipboard_now(&mut self) {
+        if let Some(secret) = self.clipboard.take_now() {
+            let _ = clipboard::clear_if_unchanged(&secret);
+        }
     }
 
     /// Intercepte la fermeture de la fenêtre s'il reste des modifications
@@ -190,8 +216,11 @@ impl GestMdpApp {
                 }
             }
             VaultAction::CopyToClipboard(secret) => {
-                self.status = Some(match crate::clipboard::copy(&secret) {
-                    Ok(()) => "Copié dans le presse-papiers.".to_owned(),
+                self.status = Some(match clipboard::copy(&secret) {
+                    Ok(()) => {
+                        self.clipboard.start(secret, Instant::now());
+                        format!("Copié dans le presse-papiers (effacé dans {} s).", CLEAR_AFTER.as_secs())
+                    }
                     Err(e) => format!("Erreur : {e:#}"),
                 });
             }
@@ -269,6 +298,9 @@ impl eframe::App for GestMdpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.intercept_close(&ctx);
+        // Avant de dessiner : le message « Presse-papiers effacé » doit
+        // apparaître dans CETTE image (la suivante peut ne jamais venir).
+        self.tick_clipboard(&ctx);
 
         // Barre d'état en bas de la fenêtre (les panneaux latéraux doivent
         // être ajoutés avant le panneau central).
@@ -332,6 +364,12 @@ impl eframe::App for GestMdpApp {
 
         self.exit_prompt_ui(&ctx);
         self.sync_window_title(&ctx);
+    }
+
+    /// Fermeture de l'application : ne pas laisser de secret dans le
+    /// presse-papiers.
+    fn on_exit(&mut self) {
+        self.clear_clipboard_now();
     }
 
     /// Appelé par eframe à la fermeture (et toutes les 30 s) : on y
