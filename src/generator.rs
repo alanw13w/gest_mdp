@@ -87,6 +87,34 @@ impl GeneratorOptions {
     }
 }
 
+/// Entropie estimée d'un mot de passe SAISI : longueur × log2 de la taille
+/// de l'alphabet déduit des types de caractères présents. C'est une borne
+/// haute (optimiste) : un mot du dictionnaire ou « azerty123 » est bien
+/// plus faible que ce calcul ne le dit. Suffisant pour une jauge indicative.
+pub fn estimate_entropy(password: &str) -> f64 {
+    let has = |set: &str| password.chars().any(|c| set.contains(c));
+    let mut alphabet = 0usize;
+    for (present, size) in [
+        (has(LOWERCASE), 26),
+        (has(UPPERCASE), 26),
+        (has(DIGITS), 10),
+        (has(SYMBOLS), SYMBOLS.chars().count()),
+    ] {
+        if present {
+            alphabet += size;
+        }
+    }
+    // Tout autre caractère (accents, espace, guillemets…) élargit l'alphabet.
+    let known = |c: char| [LOWERCASE, UPPERCASE, DIGITS, SYMBOLS].iter().any(|s| s.contains(c));
+    if password.chars().any(|c| !known(c)) {
+        alphabet += 33;
+    }
+    if alphabet == 0 {
+        return 0.0;
+    }
+    password.chars().count() as f64 * (alphabet as f64).log2()
+}
+
 /// Appréciation de la robustesse, d'après l'entropie.
 pub fn strength_label(bits: f64) -> &'static str {
     match bits {
@@ -244,6 +272,22 @@ mod tests {
         assert!((pin.entropy_bits() - 4.0 * 10f64.log2()).abs() < 1e-9);
 
         assert_eq!(only(false, false, false, false).entropy_bits(), 0.0);
+    }
+
+    #[test]
+    fn estimated_entropy_of_typed_passwords() {
+        assert_eq!(estimate_entropy(""), 0.0);
+        // Que des minuscules : 8 × log2(26) ≈ 37,6 bits.
+        assert!((estimate_entropy("motdepas") - 8.0 * 26f64.log2()).abs() < 1e-9);
+        // Minuscules + chiffres : alphabet de 36.
+        assert!((estimate_entropy("abc123") - 6.0 * 36f64.log2()).abs() < 1e-9);
+        // Les 4 classes : même alphabet (90) que le générateur par défaut.
+        assert!((estimate_entropy("aB3#") - 4.0 * 90f64.log2()).abs() < 1e-9);
+        // Un caractère hors des classes (é, espace) élargit l'alphabet.
+        assert!(estimate_entropy("été") > estimate_entropy("ete"));
+        // Un mot de passe généré par défaut est jugé « très fort ».
+        let generated = generate(&GeneratorOptions::default()).unwrap();
+        assert_eq!(strength_label(estimate_entropy(&generated)), "très fort");
     }
 
     #[test]

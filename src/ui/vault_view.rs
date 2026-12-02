@@ -275,7 +275,8 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         .resizable(true)
         .default_size(380.0)
         .min_size(320.0)
-        .frame(egui::Frame::new().fill(p.base).inner_margin(egui::Margin::symmetric(20, 18)))
+        // Marge droite plus large : la barre de défilement ne masque rien.
+        .frame(egui::Frame::new().fill(p.base).inner_margin(egui::Margin { left: 20, right: 28, top: 18, bottom: 18 }))
         .show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 if let Some(editor) = &mut state.editor {

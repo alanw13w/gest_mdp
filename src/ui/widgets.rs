@@ -281,6 +281,31 @@ pub fn icon_button(ui: &mut egui::Ui, icon: &str, tooltip: &str) -> Response {
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Jauge de robustesse : 4 segments, colorés selon l'appréciation, et le
+/// libellé (« fort, ≈ 92 bits »).
+pub fn strength_meter(ui: &mut egui::Ui, bits: f64) {
+    let p = theme::palette(ui);
+    let label = crate::generator::strength_label(bits);
+    let (filled, color) = match label {
+        "faible" => (1, p.danger),
+        "moyen" => (2, p.accent),
+        "fort" => (3, p.cyan),
+        _ => (4, p.cyan),
+    };
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(120.0, 6.0), Sense::hover());
+        let gap = 4.0;
+        let w = (rect.width() - 3.0 * gap) / 4.0;
+        for i in 0..4 {
+            let seg = Rect::from_min_size(rect.left_top() + vec2(i as f32 * (w + gap), 0.0), vec2(w, rect.height()));
+            let fill = if bits > 0.0 && i < filled { color } else { p.border };
+            ui.painter().rect_filled(seg, CornerRadius::same(3), fill);
+        }
+        let text = if bits > 0.0 { format!("{label}, ≈ {bits:.0} bits") } else { "vide".to_owned() };
+        ui.label(RichText::new(text).size(13.0).color(p.muted));
+    });
+}
+
 /// Petite action écrite, sans cadre (« Copier », « Afficher »…) : le texte
 /// devient laiton au survol.
 pub fn text_action(ui: &mut egui::Ui, text: &str, tooltip: &str) -> Response {

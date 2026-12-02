@@ -4,8 +4,10 @@
 //! tant que l'utilisateur n'a pas cliqué sur « Valider ». « Annuler » jette
 //! simplement la copie.
 
-use eframe::egui;
+use eframe::egui::{self, RichText};
 use zeroize::Zeroizing;
+
+use super::{theme, widgets};
 
 use crate::generator::{self, GeneratorError, GeneratorOptions, MAX_LENGTH, MIN_LENGTH};
 use crate::vault::{EntryDetails, EntryFields, EntryId, GroupId};
@@ -98,56 +100,77 @@ impl EntryEditor {
 pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor, options: &mut GeneratorOptions) -> Option<EditorOutcome> {
     let mut outcome = None;
 
-    ui.heading(if editor.is_new() { "Nouvelle entrée" } else { "Modifier l'entrée" });
-    ui.add_space(6.0);
+    ui.label(RichText::new(if editor.is_new() { "Nouvelle entrée" } else { "Modifier l'entrée" }).text_style(theme::title_style()));
+    ui.add_space(12.0);
 
     // Chaque libellé au-dessus de son champ, champs sur toute la largeur :
     // reste lisible même si le panneau est étroit.
     let full = f32::INFINITY;
+    let margin = egui::vec2(10.0, 7.0);
 
-    ui.label("Titre");
-    let title = ui.add(egui::TextEdit::singleline(&mut editor.fields.title).desired_width(full));
+    widgets::field_label(ui, "Titre");
+    let title = ui.add(egui::TextEdit::singleline(&mut editor.fields.title).margin(margin).desired_width(full));
     if editor.focus_title {
         title.request_focus();
         editor.focus_title = false;
     }
+    ui.add_space(6.0);
 
-    ui.label("Utilisateur");
-    ui.add(egui::TextEdit::singleline(&mut editor.fields.username).desired_width(full));
+    widgets::field_label(ui, "Utilisateur");
+    ui.add(egui::TextEdit::singleline(&mut editor.fields.username).margin(margin).desired_width(full));
+    ui.add_space(6.0);
 
-    ui.label("Mot de passe");
-    ui.add(
-        egui::TextEdit::singleline(&mut *editor.fields.password)
-            .password(!editor.show_password)
-            .font(egui::TextStyle::Monospace)
-            .desired_width(full),
-    );
     ui.horizontal(|ui| {
-        if ui.button("Générer").on_hover_text("Remplacer par un mot de passe aléatoire").clicked() {
+        widgets::field_label(ui, "Mot de passe");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let toggle = if editor.show_password { "Masquer" } else { "Afficher" };
+            if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+                editor.show_password = !editor.show_password;
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        let generate = widgets::primary_button(ui, "Générer").on_hover_text("Remplacer par un mot de passe aléatoire");
+        ui.add(
+            egui::TextEdit::singleline(&mut *editor.fields.password)
+                .password(!editor.show_password)
+                .font(egui::TextStyle::Monospace)
+                .margin(margin)
+                .desired_width(ui.available_width()),
+        );
+        if generate.clicked() {
             editor.apply_generated(generator::generate(options));
         }
-        ui.checkbox(&mut editor.show_password, "Afficher");
     });
+    widgets::strength_meter(ui, generator::estimate_entropy(&editor.fields.password));
     generator_options(ui, options);
+    ui.add_space(6.0);
 
-    ui.label("URL");
-    ui.add(egui::TextEdit::singleline(&mut editor.fields.url).desired_width(full));
+    widgets::field_label(ui, "Site (URL)");
+    ui.add(
+        egui::TextEdit::singleline(&mut editor.fields.url)
+            .hint_text("https://")
+            .margin(margin)
+            .desired_width(full),
+    );
+    ui.add_space(6.0);
 
-    ui.label("Notes");
+    widgets::field_label(ui, "Notes");
     ui.add(
         egui::TextEdit::multiline(&mut editor.fields.notes)
+            .margin(margin)
             .desired_rows(4)
             .desired_width(full),
     );
 
     if let Some(error) = &editor.error {
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
     }
 
-    ui.add_space(8.0);
+    ui.add_space(14.0);
     ui.horizontal(|ui| {
-        if ui.button("Valider").clicked() {
+        if widgets::primary_button(ui, "Valider").clicked() {
             outcome = editor.submit();
         }
         if ui.button("Annuler").clicked() {
@@ -158,26 +181,25 @@ pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor, options: &mut Generator
     outcome
 }
 
-/// Réglages du générateur, repliés par défaut.
+/// Réglages du générateur, dans un volet replié par défaut.
 fn generator_options(ui: &mut egui::Ui, options: &mut GeneratorOptions) {
-    egui::CollapsingHeader::new("Options du générateur")
+    egui::CollapsingHeader::new(RichText::new("Réglages du générateur").size(13.5))
         .id_salt("options_generateur")
         .show(ui, |ui| {
-            ui.add(egui::Slider::new(&mut options.length, MIN_LENGTH..=MAX_LENGTH).text("caractères"));
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(&mut options.length, MIN_LENGTH..=MAX_LENGTH));
+                ui.label("caractères");
+            });
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut options.lowercase, "a-z");
                 ui.checkbox(&mut options.uppercase, "A-Z");
                 ui.checkbox(&mut options.digits, "0-9");
                 ui.checkbox(&mut options.symbols, "!#$…");
             });
-            ui.checkbox(&mut options.exclude_ambiguous, "Exclure les caractères ambigus (0 O 1 l I |)");
+            ui.checkbox(&mut options.exclude_ambiguous, "Sans caractères ambigus (0 O 1 l I |)");
 
-            let bits = options.entropy_bits();
-            if bits > 0.0 {
-                ui.weak(format!(
-                    "Robustesse : ≈ {bits:.0} bits ({})",
-                    generator::strength_label(bits)
-                ));
+            if options.entropy_bits() > 0.0 {
+                widgets::strength_meter(ui, options.entropy_bits());
             } else {
                 ui.colored_label(ui.visuals().warn_fg_color, "Cochez au moins un type de caractères.");
             }
