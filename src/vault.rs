@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
 use keepass::config::{DatabaseVersion, KdfConfig};
-use keepass::db::{DatabaseOpenError, GroupRef, fields};
+use keepass::db::{DatabaseOpenError, GroupRef, Times, Value, fields};
 use keepass::{Database, DatabaseKey};
 use zeroize::Zeroizing;
 
@@ -44,6 +44,12 @@ pub enum VaultError {
 
     #[error("erreur d'accès au fichier : {0}")]
     Io(#[from] io::Error),
+
+    #[error("élément introuvable (il a peut-être été supprimé)")]
+    Missing,
+
+    #[error("le groupe racine ne peut pas être supprimé")]
+    RootGroup,
 }
 
 /// Réglages de dérivation de clé (Argon2) pour les nouvelles bases.
@@ -136,6 +142,10 @@ impl Vault {
         if !matches!(self.db.config.version, DatabaseVersion::KDB4(_)) {
             return Err(VaultError::ReadOnlyFormat(self.db.config.version.to_string()));
         }
+        // La bibliothèque n'écrit que la dernière version mineure (KDBX 4.1).
+        // KeePassXC crée souvent des bases KDBX 4.0 : on les met à niveau,
+        // ce que KeePass et KeePassXC lisent sans problème.
+        self.db.upgrade().map_err(|e| VaultError::Encrypt(e.to_string()))?;
 
         let tmp = with_suffix(&self.path, ".tmp");
         let bak = with_suffix(&self.path, ".bak");
@@ -322,6 +332,246 @@ impl Vault {
             }
         }
         excluded
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Écriture : ajout, modification, suppression (via la corbeille).
+//
+// Règle d'or : on MODIFIE les objets existants, on ne les recrée jamais.
+// Ainsi tout ce que Gest MDP n'affiche pas (champs personnalisés, pièces
+// jointes, historique, icônes, données de plugins…) est conservé.
+// ---------------------------------------------------------------------------
+
+/// Les champs d'une entrée que l'utilisateur peut modifier.
+/// Pas de `Debug` : il révélerait le mot de passe.
+#[derive(Clone, Default, PartialEq)]
+pub struct EntryFields {
+    pub title: String,
+    pub username: String,
+    pub password: Zeroizing<String>,
+    pub url: String,
+    pub notes: String,
+}
+
+impl EntryFields {
+    /// (nom du champ KeePass, valeur) pour chacun des champs standards.
+    fn pairs(&self) -> [(&'static str, &str); 5] {
+        [
+            (fields::TITLE, &self.title),
+            (fields::USERNAME, &self.username),
+            (fields::PASSWORD, &self.password),
+            (fields::URL, &self.url),
+            (fields::NOTES, &self.notes),
+        ]
+    }
+}
+
+impl From<&EntryDetails> for EntryFields {
+    fn from(d: &EntryDetails) -> Self {
+        Self {
+            title: d.title.clone(),
+            username: d.username.clone(),
+            password: d.password.clone(),
+            url: d.url.clone(),
+            notes: d.notes.clone(),
+        }
+    }
+}
+
+/// Ce qu'a réellement fait une suppression (pour informer l'utilisateur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deletion {
+    MovedToRecycleBin,
+    Permanent,
+}
+
+/// Nom de la corbeille quand on doit la créer.
+pub const RECYCLE_BIN_NAME: &str = "Corbeille";
+/// Icône « corbeille » parmi les icônes intégrées de KeePass.
+const RECYCLE_BIN_ICON: usize = 43;
+
+/// Valeur d'un champ, protégée en mémoire si elle l'était déjà ; pour un
+/// nouveau champ, seul le mot de passe est protégé (défaut de KeePass).
+fn field_value(existing: Option<&Value<String>>, key: &str, text: &str) -> Value<String> {
+    let protect = existing.map_or(key == fields::PASSWORD, Value::is_protected);
+    if protect { Value::protected(text) } else { Value::unprotected(text) }
+}
+
+impl Vault {
+    /// Ajoute une entrée dans `group` et renvoie son identifiant.
+    pub fn add_entry(&mut self, group: GroupId, f: &EntryFields) -> Result<EntryId, VaultError> {
+        let mut group = self.db.group_mut(group).ok_or(VaultError::Missing)?;
+        let mut entry = group.add_entry();
+        for (key, text) in f.pairs() {
+            let value = field_value(None, key, text);
+            entry.set(key, value);
+        }
+        Ok(entry.id())
+    }
+
+    /// Met à jour les champs standards d'une entrée existante. L'ancienne
+    /// version est d'abord copiée dans l'historique (comme KeePass) et la
+    /// date de modification est mise à jour. Si rien n'a changé, la base
+    /// n'est pas touchée. Renvoie `true` si quelque chose a changé.
+    pub fn update_entry(&mut self, id: EntryId, f: &EntryFields) -> Result<bool, VaultError> {
+        let current = self.entry_details(id).ok_or(VaultError::Missing)?;
+        if EntryFields::from(&current) == *f {
+            return Ok(false);
+        }
+
+        let mut entry = self.db.entry_mut(id).ok_or(VaultError::Missing)?;
+        // Protection actuelle de chaque champ, lue AVANT de suivre les changements.
+        let values: Vec<(&str, Value<String>)> = f
+            .pairs()
+            .into_iter()
+            .map(|(key, text)| (key, field_value(entry.fields.get(key), key, text)))
+            .collect();
+
+        entry.edit_tracking(|e| {
+            for (key, value) in values {
+                e.set(key, value);
+            }
+        });
+        Ok(true)
+    }
+
+    /// Supprime une entrée : elle va dans la corbeille, ou est effacée
+    /// définitivement si elle y est déjà (ou si la corbeille est désactivée).
+    pub fn delete_entry(&mut self, id: EntryId) -> Result<Deletion, VaultError> {
+        let parent = self.db.entry(id).ok_or(VaultError::Missing)?.parent().id();
+
+        match self.recycle_bin_for_deletion(parent) {
+            Some(bin) => {
+                let mut entry = self.db.entry_mut(id).ok_or(VaultError::Missing)?;
+                entry.move_to(bin).map_err(|_| VaultError::Missing)?;
+                entry.times.location_changed = Some(Times::now());
+                Ok(Deletion::MovedToRecycleBin)
+            }
+            None => {
+                let mut entry = self.db.entry_mut(id).ok_or(VaultError::Missing)?;
+                entry.track_changes().remove();
+                Ok(Deletion::Permanent)
+            }
+        }
+    }
+
+    /// Crée un sous-groupe de `parent` et renvoie son identifiant.
+    pub fn add_group(&mut self, parent: GroupId, name: &str) -> Result<GroupId, VaultError> {
+        let mut parent = self.db.group_mut(parent).ok_or(VaultError::Missing)?;
+        let mut group = parent.add_group();
+        group.name = name.to_owned();
+        Ok(group.id())
+    }
+
+    pub fn rename_group(&mut self, id: GroupId, name: &str) -> Result<(), VaultError> {
+        let mut group = self.db.group_mut(id).ok_or(VaultError::Missing)?;
+        if group.name != name {
+            group.name = name.to_owned();
+            group.times.last_modification = Some(Times::now());
+        }
+        Ok(())
+    }
+
+    /// Supprime un groupe avec son contenu : il va dans la corbeille, ou est
+    /// effacé définitivement s'il y est déjà, si c'est la corbeille elle-même,
+    /// ou si la corbeille est désactivée. La racine ne peut pas être supprimée.
+    pub fn delete_group(&mut self, id: GroupId) -> Result<Deletion, VaultError> {
+        if id == self.root_id() {
+            return Err(VaultError::RootGroup);
+        }
+        let group = self.db.group(id).ok_or(VaultError::Missing)?;
+        let parent = group.parent().map(|p| p.id()).ok_or(VaultError::Missing)?;
+
+        // On calcule tout ce qu'il faut savoir AVANT d'emprunter le groupe en
+        // écriture : pendant cet emprunt, `self` n'est plus lisible.
+        let is_bin = Some(id) == self.recycle_bin();
+        let bin = if is_bin { None } else { self.recycle_bin_for_deletion(parent) };
+        if is_bin {
+            // On supprime la corbeille elle-même : la base n'en a plus.
+            self.db.meta.recyclebin_uuid = None;
+            self.db.meta.recyclebin_changed = Some(Times::now());
+        }
+
+        let mut group = self.db.group_mut(id).ok_or(VaultError::Missing)?;
+        match bin {
+            Some(bin) => {
+                group.move_to(bin).map_err(|_| VaultError::Missing)?;
+                group.times.location_changed = Some(Times::now());
+                Ok(Deletion::MovedToRecycleBin)
+            }
+            None => {
+                group.track_changes().remove().map_err(|_| VaultError::RootGroup)?;
+                Ok(Deletion::Permanent)
+            }
+        }
+    }
+
+    /// Efface définitivement tout le contenu de la corbeille (qui reste).
+    /// Renvoie le nombre d'éléments (entrées + groupes) effacés.
+    pub fn empty_recycle_bin(&mut self) -> usize {
+        let Some(bin) = self.recycle_bin().and_then(|id| self.db.group(id)) else {
+            return 0;
+        };
+        let entries: Vec<EntryId> = bin.entry_ids().collect();
+        let groups: Vec<GroupId> = bin.group_ids().collect();
+        let count = entries.len() + groups.len();
+
+        for id in entries {
+            if let Some(mut e) = self.db.entry_mut(id) {
+                e.track_changes().remove();
+            }
+        }
+        for id in groups {
+            if let Some(mut g) = self.db.group_mut(id) {
+                let _ = g.track_changes().remove();
+            }
+        }
+        count
+    }
+
+    /// Identifiant de la corbeille, si la base en a une.
+    pub fn recycle_bin(&self) -> Option<GroupId> {
+        let uuid = self.db.meta.recyclebin_uuid?;
+        self.db.iter_all_groups().map(|g| g.id()).find(|id| id.uuid() == uuid)
+    }
+
+    /// Vrai si `group` est la corbeille ou se trouve dedans.
+    pub fn is_in_recycle_bin(&self, group: GroupId) -> bool {
+        let Some(bin) = self.recycle_bin() else { return false };
+        let mut current = Some(group);
+        while let Some(id) = current {
+            if id == bin {
+                return true;
+            }
+            current = self.db.group(id).and_then(|g| g.parent().map(|p| p.id()));
+        }
+        false
+    }
+
+    /// Corbeille où déplacer un élément situé dans `location`, en la créant
+    /// si besoin. `None` = effacer définitivement (corbeille désactivée, ou
+    /// élément déjà dans la corbeille).
+    fn recycle_bin_for_deletion(&mut self, location: GroupId) -> Option<GroupId> {
+        if self.db.meta.recyclebin_enabled == Some(false) || self.is_in_recycle_bin(location) {
+            return None;
+        }
+        if let Some(bin) = self.recycle_bin() {
+            return Some(bin);
+        }
+
+        let mut root = self.db.root_mut();
+        let mut bin = root.add_group();
+        bin.name = RECYCLE_BIN_NAME.to_owned();
+        bin.set_icon_builtin(RECYCLE_BIN_ICON);
+        bin.enable_searching = Some(false);
+        bin.enable_autotype = Some(false);
+        let id = bin.id();
+
+        self.db.meta.recyclebin_enabled = Some(true);
+        self.db.meta.recyclebin_uuid = Some(id.uuid());
+        self.db.meta.recyclebin_changed = Some(Times::now());
+        Some(id)
     }
 }
 
@@ -565,6 +815,203 @@ mod tests {
         assert_eq!(titles(&vault.search("mail")), ["mail"]);
     }
 
+    fn fields(title: &str, username: &str, password: &str) -> EntryFields {
+        EntryFields {
+            title: title.into(),
+            username: username.into(),
+            password: Zeroizing::new(password.into()),
+            url: String::new(),
+            notes: String::new(),
+        }
+    }
+
+    fn history_len(vault: &Vault, id: EntryId) -> usize {
+        let e = vault.db().entry(id).unwrap();
+        e.history.as_ref().map_or(0, |h| h.get_entries().len())
+    }
+
+    #[test]
+    fn add_entry_appears_in_its_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, _) = sample(dir.path());
+
+        let id = vault.add_entry(internet_id, &fields("Wifi", "admin", "routeur")).unwrap();
+        assert!(vault.entries_in(internet_id).iter().any(|e| e.id == id));
+
+        let d = vault.entry_details(id).unwrap();
+        assert_eq!((d.title.as_str(), d.username.as_str()), ("Wifi", "admin"));
+        assert_eq!(d.password.as_str(), "routeur");
+        let entry = vault.db().entry(id).unwrap();
+        assert!(entry.fields[fields::PASSWORD].is_protected());
+        assert!(!entry.fields[fields::TITLE].is_protected());
+    }
+
+    #[test]
+    fn add_entry_in_unknown_group_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, _) = sample(dir.path());
+        let err = vault.add_entry(GroupId::new(), &fields("x", "", "")).err().unwrap();
+        assert!(matches!(err, VaultError::Missing));
+    }
+
+    #[test]
+    fn update_entry_keeps_previous_version_in_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, mail_id) = sample(dir.path());
+        let before = vault.entry_details(mail_id).unwrap().modified;
+        assert_eq!(history_len(&vault, mail_id), 0);
+
+        let mut new = EntryFields::from(&vault.entry_details(mail_id).unwrap());
+        new.password = Zeroizing::new("nouveau".into());
+        assert!(vault.update_entry(mail_id, &new).unwrap());
+
+        let d = vault.entry_details(mail_id).unwrap();
+        assert_eq!(d.password.as_str(), "nouveau");
+        assert_eq!(d.notes, "ligne 1\nligne 2", "les autres champs ne bougent pas");
+        assert!(d.modified >= before);
+
+        assert_eq!(history_len(&vault, mail_id), 1);
+        let entry = vault.db().entry(mail_id).unwrap();
+        let old = &entry.history.as_ref().unwrap().get_entries()[0];
+        assert_eq!(old.get_password(), Some("m0t-de-passe"));
+        assert!(entry.fields[fields::PASSWORD].is_protected());
+    }
+
+    #[test]
+    fn update_entry_without_change_does_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, mail_id) = sample(dir.path());
+        let same = EntryFields::from(&vault.entry_details(mail_id).unwrap());
+        assert!(!vault.update_entry(mail_id, &same).unwrap());
+        assert_eq!(history_len(&vault, mail_id), 0);
+    }
+
+    #[test]
+    fn deleted_entry_goes_to_recycle_bin_then_is_erased() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, mail_id) = sample(dir.path());
+        assert!(vault.recycle_bin().is_none());
+
+        // 1re suppression : corbeille créée, entrée déplacée dedans.
+        assert_eq!(vault.delete_entry(mail_id).unwrap(), Deletion::MovedToRecycleBin);
+        let bin = vault.recycle_bin().expect("corbeille créée");
+        assert_eq!(vault.db().group(bin).unwrap().name, RECYCLE_BIN_NAME);
+        assert!(vault.entries_in(bin).iter().any(|e| e.id == mail_id));
+        assert!(vault.search("mail").is_empty(), "la corbeille n'est pas cherchée");
+
+        // 2e suppression (depuis la corbeille) : effacement définitif.
+        assert_eq!(vault.delete_entry(mail_id).unwrap(), Deletion::Permanent);
+        assert!(vault.entry_details(mail_id).is_none());
+        assert!(vault.db().deleted_objects.contains_key(&mail_id.uuid()));
+    }
+
+    #[test]
+    fn recycle_bin_is_reused_and_survives_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, mail_id) = sample(dir.path());
+        vault.delete_entry(mail_id).unwrap();
+        let bin = vault.recycle_bin().unwrap();
+
+        let other = vault.entries_in(internet_id)[0].id;
+        vault.delete_entry(other).unwrap();
+        assert_eq!(vault.recycle_bin(), Some(bin), "une seule corbeille");
+        assert_eq!(vault.entries_in(bin).len(), 2);
+
+        vault.save().unwrap();
+        let reopened = Vault::open(vault.path(), PASSWORD).unwrap();
+        assert_eq!(reopened.recycle_bin(), Some(bin));
+    }
+
+    #[test]
+    fn disabled_recycle_bin_means_permanent_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, mail_id) = sample(dir.path());
+        vault.db_mut().meta.recyclebin_enabled = Some(false);
+
+        assert_eq!(vault.delete_entry(mail_id).unwrap(), Deletion::Permanent);
+        assert!(vault.recycle_bin().is_none());
+        assert!(vault.entry_details(mail_id).is_none());
+    }
+
+    #[test]
+    fn groups_can_be_added_renamed_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, mail_id) = sample(dir.path());
+
+        let banque = vault.add_group(vault.root_id(), "Banques").unwrap();
+        vault.rename_group(banque, "Banque").unwrap();
+        assert_eq!(vault.db().group(banque).unwrap().name, "Banque");
+
+        // Supprimer « Internet » le déplace dans la corbeille AVEC son contenu.
+        assert_eq!(vault.delete_group(internet_id).unwrap(), Deletion::MovedToRecycleBin);
+        assert!(vault.is_in_recycle_bin(internet_id));
+        assert!(vault.entry_details(mail_id).is_some(), "le contenu est conservé");
+
+        // Le supprimer à nouveau (il est dans la corbeille) l'efface.
+        assert_eq!(vault.delete_group(internet_id).unwrap(), Deletion::Permanent);
+        assert!(vault.db().group(internet_id).is_none());
+        assert!(vault.entry_details(mail_id).is_none());
+    }
+
+    #[test]
+    fn root_group_cannot_be_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, _) = sample(dir.path());
+        let root = vault.root_id();
+        assert!(matches!(vault.delete_group(root), Err(VaultError::RootGroup)));
+    }
+
+    #[test]
+    fn emptying_and_deleting_the_recycle_bin() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, internet_id, mail_id) = sample(dir.path());
+        assert_eq!(vault.empty_recycle_bin(), 0, "pas de corbeille : rien à faire");
+
+        vault.delete_entry(mail_id).unwrap();
+        let vide = vault.add_group(vault.root_id(), "Temporaire").unwrap();
+        vault.delete_group(vide).unwrap();
+        let bin = vault.recycle_bin().unwrap();
+
+        assert_eq!(vault.empty_recycle_bin(), 2);
+        assert!(vault.entries_in(bin).is_empty());
+        assert!(vault.entry_details(mail_id).is_none());
+        assert!(vault.db().group(vide).is_none());
+        assert!(!vault.entries_in(internet_id).is_empty(), "le reste est intact");
+
+        // Supprimer la corbeille elle-même l'efface et la « désinscrit ».
+        assert_eq!(vault.delete_group(bin).unwrap(), Deletion::Permanent);
+        assert!(vault.recycle_bin().is_none());
+    }
+
+    /// Le cœur de l'étape 5 : modifier une entrée d'une base KeePassXC
+    /// (KDBX 4) ne doit rien perdre de ce que Gest MDP n'affiche pas.
+    #[test]
+    fn editing_keepassxc_entry_preserves_unknown_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kpxc4.kdbx");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc4.kdbx");
+        fs::copy(fixture, &path).unwrap();
+
+        let mut vault = Vault::open(&path, "test").unwrap();
+        let id = vault.search("Exemple")[0].entry.id;
+        let history_before = history_len(&vault, id);
+        assert!(history_before >= 1, "la base de test contient un historique");
+
+        let mut f = EntryFields::from(&vault.entry_details(id).unwrap());
+        f.title = "Exemple modifié".into();
+        vault.update_entry(id, &f).unwrap();
+        vault.save().unwrap();
+
+        let reopened = Vault::open(&path, "test").unwrap();
+        let e = reopened.db().entry(id).unwrap();
+        assert_eq!(e.get_title(), Some("Exemple modifié"));
+        assert_eq!(e.get("Code PIN"), Some("1234"), "champ personnalisé conservé");
+        assert!(e.fields["Code PIN"].is_protected());
+        assert_eq!(e.attachments().count(), 1, "pièce jointe conservée");
+        assert!(e.custom_data.contains_key("gest_mdp_test"), "CustomData conservées");
+        assert_eq!(history_len(&reopened, id), history_before + 1);
+    }
+
     #[test]
     fn keepassxc_database_tree_and_entry() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx");
@@ -675,6 +1122,32 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx");
         let err = Vault::open(&path, "faux").err().unwrap();
         assert!(matches!(err, VaultError::WrongPassword), "{err:?}");
+    }
+
+    /// Vérification manuelle : modifie une copie de keepassxc4.kdbx
+    /// (titre changé, nouvelle entrée, une entrée dans la corbeille) et
+    /// l'écrit dans `target/verif_modif.kdbx`, à relire avec KeePassXC.
+    ///   cargo test -- --ignored --nocapture modify_keepassxc4
+    #[test]
+    #[ignore]
+    fn modify_keepassxc4_for_manual_check() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let path = root.join("target/verif_modif.kdbx");
+        fs::copy(root.join("tests/donnees/keepassxc4.kdbx"), &path).unwrap();
+
+        let mut vault = Vault::open(&path, "test").unwrap();
+        let exemple = vault.search("Exemple")[0].clone();
+        let mut f = EntryFields::from(&vault.entry_details(exemple.entry.id).unwrap());
+        f.title = "Exemple modifié".into();
+        f.password = Zeroizing::new("nouveau-mdp".into());
+        vault.update_entry(exemple.entry.id, &f).unwrap();
+
+        let internet = vault.group_tree().children[0].id;
+        let wifi = vault.add_entry(internet, &fields("Wifi", "admin", "routeur")).unwrap();
+        let jetable = vault.add_entry(internet, &fields("Jetable", "", "")).unwrap();
+        vault.delete_entry(jetable).unwrap();
+        vault.save().unwrap();
+        println!("fichier : {} (entrée ajoutée : {:?})", path.display(), wifi.uuid());
     }
 
     /// Base créée par KeePassXC (voir tests/donnees/LISEZMOI.txt).

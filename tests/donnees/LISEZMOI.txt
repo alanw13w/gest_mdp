@@ -13,3 +13,20 @@ keepassxc.kdbx
     keepassxc-cli db-create -p keepassxc.kdbx          (mot de passe : test)
     keepassxc-cli mkdir keepassxc.kdbx Internet
     keepassxc-cli add -u bob --url https://exemple.ch -p keepassxc.kdbx Internet/Exemple
+
+keepassxc4.kdbx
+  Base KDBX 4.0 produite par KeePassXC 2.8, pour vérifier que Gest MDP ne
+  perd rien de ce qu'il n'affiche pas quand il modifie et enregistre.
+  Mot de passe maître : test
+  Contenu : groupe "Internet" > entrée "Exemple" (comme keepassxc.kdbx) avec
+    - un champ personnalisé protégé "Code PIN" = 1234
+    - des CustomData (clé "gest_mdp_test") -> c'est ce qui force KDBX 4
+    - une version précédente dans l'historique (mot de passe "ancien-mdp")
+    - une pièce jointe note.txt
+
+  Recréer (keepassxc-cli ne sait pas écrire du KDBX 4 directement) :
+    1. keepassxc-cli export -f xml keepassxc.kdbx > x.xml
+    2. dans x.xml, ajouter à l'entrée : le <String> "Code PIN", un bloc
+       <CustomData> et une <Entry> dans <History>
+    3. keepassxc-cli import -p x.xml keepassxc4.kdbx        (mot de passe : test)
+    4. keepassxc-cli attachment-import keepassxc4.kdbx Internet/Exemple note.txt note.txt
