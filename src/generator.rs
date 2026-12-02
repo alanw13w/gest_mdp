@@ -1,24 +1,24 @@
-//! GÃ©nÃ©rateur de mots de passe.
+//! Générateur de mots de passe.
 //!
-//! Logique pure : aucune dÃ©pendance Ã  l'interface. Le hasard vient d'un
-//! gÃ©nÃ©rateur CRYPTOGRAPHIQUE (`rand::rng()`, rÃ©initialisÃ© rÃ©guliÃ¨rement
-//! depuis le systÃ¨me) ; un gÃ©nÃ©rateur ordinaire serait prÃ©visible.
+//! Logique pure : aucune dépendance à l'interface. Le hasard vient d'un
+//! générateur CRYPTOGRAPHIQUE (`rand::rng()`, réinitialisé régulièrement
+//! depuis le système) ; un générateur ordinaire serait prévisible.
 
-use rand::seq::{IndexedRandom, SliceRandom};
 use rand::CryptoRng;
+use rand::seq::{IndexedRandom, SliceRandom};
 use zeroize::Zeroizing;
 
 pub const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
 pub const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 pub const DIGITS: &str = "0123456789";
-/// Symboles acceptÃ©s partout : pas d'espace, de guillemets, d'apostrophe,
-/// d'accent grave ni de barre oblique inverse (souvent refusÃ©s ou mal
-/// Ã©chappÃ©s par les sites).
+/// Symboles acceptés partout : pas d'espace, de guillemets, d'apostrophe,
+/// d'accent grave ni de barre oblique inverse (souvent refusés ou mal
+/// échappés par les sites).
 pub const SYMBOLS: &str = "!#$%&()*+,-./:;<=>?@[]^_{|}~";
-/// CaractÃ¨res faciles Ã  confondre Ã  l'Å“il (0/O, 1/l/I/|).
+/// Caractères faciles à confondre à l'œil (0/O, 1/l/I/|).
 pub const AMBIGUOUS: &str = "0O1lI|";
 
-/// Longueurs proposÃ©es dans l'interface.
+/// Longueurs proposées dans l'interface.
 pub const MIN_LENGTH: usize = 4;
 pub const MAX_LENGTH: usize = 128;
 
@@ -47,15 +47,15 @@ impl Default for GeneratorOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum GeneratorError {
-    #[error("choisissez au moins un type de caractÃ¨res")]
+    #[error("choisissez au moins un type de caractères")]
     NoCharacterClass,
-    #[error("longueur trop courte pour contenir un caractÃ¨re de chaque type choisi")]
+    #[error("longueur trop courte pour contenir un caractère de chaque type choisi")]
     TooShort,
 }
 
 impl GeneratorOptions {
-    /// Les classes de caractÃ¨res cochÃ©es, sans les caractÃ¨res ambigus si
-    /// demandÃ©. Une classe vidÃ©e par ce filtre est ignorÃ©e.
+    /// Les classes de caractères cochées, sans les caractères ambigus si
+    /// demandé. Une classe vidée par ce filtre est ignorée.
     pub fn classes(&self) -> Vec<Vec<char>> {
         [
             (self.lowercase, LOWERCASE),
@@ -75,8 +75,8 @@ impl GeneratorOptions {
         .collect()
     }
 
-    /// Entropie approximative en bits : longueur Ã— log2(taille de
-    /// l'alphabet). C'est la difficultÃ© d'une attaque par force brute
+    /// Entropie approximative en bits : longueur × log2(taille de
+    /// l'alphabet). C'est la difficulté d'une attaque par force brute
     /// (chaque bit double le nombre d'essais).
     pub fn entropy_bits(&self) -> f64 {
         let alphabet: usize = self.classes().iter().map(Vec::len).sum();
@@ -87,30 +87,30 @@ impl GeneratorOptions {
     }
 }
 
-/// ApprÃ©ciation de la robustesse, d'aprÃ¨s l'entropie.
+/// Appréciation de la robustesse, d'après l'entropie.
 pub fn strength_label(bits: f64) -> &'static str {
     match bits {
         b if b < 50.0 => "faible",
         b if b < 80.0 => "moyen",
         b if b < 100.0 => "fort",
-        _ => "trÃ¨s fort",
+        _ => "très fort",
     }
 }
 
-/// GÃ©nÃ¨re un mot de passe avec le gÃ©nÃ©rateur cryptographique du systÃ¨me.
+/// Génère un mot de passe avec le générateur cryptographique du système.
 pub fn generate(options: &GeneratorOptions) -> Result<Zeroizing<String>, GeneratorError> {
     generate_with(options, &mut rand::rng())
 }
 
-/// GÃ©nÃ¨re un mot de passe avec le gÃ©nÃ©rateur `rng` fourni (les tests
-/// passent un gÃ©nÃ©rateur initialisÃ© avec une graine fixe).
+/// Génère un mot de passe avec le générateur `rng` fourni (les tests
+/// passent un générateur initialisé avec une graine fixe).
 ///
-/// MÃ©thode :
-///   1. un caractÃ¨re tirÃ© dans CHAQUE classe cochÃ©e (garantie demandÃ©e par
-///      beaucoup de sites : Â« au moins un chiffre, une majusculeâ€¦ Â») ;
-///   2. le reste tirÃ© dans l'alphabet complet ;
-///   3. mÃ©lange, pour que ces caractÃ¨res imposÃ©s ne soient pas toujours
-///      au dÃ©but.
+/// Méthode :
+///   1. un caractère tiré dans CHAQUE classe cochée (garantie demandée par
+///      beaucoup de sites : « au moins un chiffre, une majuscule… ») ;
+///   2. le reste tiré dans l'alphabet complet ;
+///   3. mélange, pour que ces caractères imposés ne soient pas toujours
+///      au début.
 pub fn generate_with<R: CryptoRng + ?Sized>(
     options: &GeneratorOptions,
     rng: &mut R,
@@ -124,8 +124,8 @@ pub fn generate_with<R: CryptoRng + ?Sized>(
     }
     let alphabet: Vec<char> = classes.concat();
 
-    // Zeroizing : ce tampon contient le futur mot de passe, il est effacÃ©
-    // de la mÃ©moire quand on n'en a plus besoin.
+    // Zeroizing : ce tampon contient le futur mot de passe, il est effacé
+    // de la mémoire quand on n'en a plus besoin.
     let mut chars: Zeroizing<Vec<char>> = Zeroizing::new(Vec::with_capacity(options.length));
     for class in &classes {
         chars.push(*class.choose(rng).expect("classe non vide"));
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn every_selected_class_is_present() {
-        // MÃªme avec la longueur minimale (4 = une par classe), sur beaucoup
+        // Même avec la longueur minimale (4 = une par classe), sur beaucoup
         // de tirages.
         let mut rng = rng();
         let options = GeneratorOptions { length: 4, ..Default::default() };
@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(generate_with(&too_short, &mut rng).err(), Some(GeneratorError::TooShort));
     }
 
-    /// Pas de biais grossier : chaque chiffre sort Ã  peu prÃ¨s aussi souvent
+    /// Pas de biais grossier : chaque chiffre sort à peu près aussi souvent
     /// que les autres (10 000 tirages, ~1 000 attendus par chiffre).
     #[test]
     fn characters_are_roughly_uniform() {
@@ -234,12 +234,12 @@ mod tests {
 
     #[test]
     fn entropy_matches_alphabet_size() {
-        // 20 caractÃ¨res parmi 26+26+10+28 = 90 -> 20 Ã— log2(90) â‰ˆ 129,8 bits
+        // 20 caractères parmi 26+26+10+28 = 90 -> 20 × log2(90) ≈ 129,8 bits
         let bits = GeneratorOptions::default().entropy_bits();
         assert!((bits - 20.0 * 90f64.log2()).abs() < 1e-9);
         assert_eq!(SYMBOLS.chars().count(), 28);
 
-        // Que des chiffres, 4 caractÃ¨res : 4 Ã— log2(10) â‰ˆ 13,3 bits
+        // Que des chiffres, 4 caractères : 4 × log2(10) ≈ 13,3 bits
         let pin = GeneratorOptions { length: 4, ..only(false, false, true, false) };
         assert!((pin.entropy_bits() - 4.0 * 10f64.log2()).abs() < 1e-9);
 
@@ -251,6 +251,14 @@ mod tests {
         assert_eq!(strength_label(13.3), "faible");
         assert_eq!(strength_label(60.0), "moyen");
         assert_eq!(strength_label(90.0), "fort");
-        assert_eq!(strength_label(129.8), "trÃ¨s fort");
+        assert_eq!(strength_label(129.8), "très fort");
+    }
+
+    /// Garde-fou : les textes affichés ne doivent pas contenir de
+    /// caractères mal encodés (« Ã© » au lieu de « é »).
+    #[test]
+    fn labels_are_valid_french() {
+        assert!(!strength_label(200.0).contains('Ã'));
+        assert!(!GeneratorError::NoCharacterClass.to_string().contains('Ã'));
     }
 }
