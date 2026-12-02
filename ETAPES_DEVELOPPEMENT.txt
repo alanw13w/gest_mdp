@@ -73,19 +73,27 @@ Notions Rust : Result / ? / anyhow, std::fs, chemins (Path / PathBuf),
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 2 - Écran de déverrouillage
+ÉTAPE 2 - Écran de déverrouillage                                 [TERMINÉE]
 --------------------------------------------------------------------------------
 Objectif : depuis l'interface, ouvrir ou créer une base.
 
-[ ] Bouton « Ouvrir une base… » -> boîte de dialogue native (rfd), filtre *.kdbx
-[ ] Bouton « Nouvelle base… »   -> dialogue d'enregistrement + mot de passe
+[x] Bouton « Ouvrir une base… » -> boîte de dialogue native (rfd), filtre *.kdbx
+[x] Bouton « Nouvelle base… »   -> dialogue d'enregistrement + mot de passe
     saisi DEUX fois (confirmation), refus si vide ou différent
-[ ] Champ mot de passe masqué, touche Entrée = valider
-[ ] Afficher l'erreur sous le champ (mot de passe incorrect, etc.)
-[ ] Vider le champ mot de passe après la tentative (zeroize)
+    (.kdbx ajouté automatiquement au nom choisi)
+[x] Champ mot de passe masqué, touche Entrée = valider
+[x] Afficher l'erreur sous le champ (mot de passe incorrect, etc.)
+[x] Vider le champ mot de passe après la tentative (zeroize)
+[x] Titre de la fenêtre : « <fichier> - Gest MDP » une fois déverrouillé
+[x] Logique du formulaire hors egui (UnlockForm) + 8 tests unitaires
+
+Bug trouvé en testant à la main : sur une base KDBX 3, un mauvais mot de
+passe était signalé comme « fichier corrompu (Padding error) ». Corrigé +
+test de non-régression. (La base de test KeePassXC est en KDBX 3.1.)
 
 Point d'attention : le déchiffrement (Argon2) peut prendre 0,5 à 2 s. Dans
 un premier temps on accepte que la fenêtre « gèle » ; on corrige à l'étape 8.
+-> Mesuré : ~0,25 s avec nos réglages Argon2, gel à peine perceptible.
 
 Critère de fin : je peux ouvrir la base de test et créer une nouvelle base
 depuis l'application.
