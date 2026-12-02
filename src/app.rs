@@ -10,8 +10,10 @@ use eframe::egui;
 use zeroize::Zeroizing;
 
 use crate::recent::RecentFiles;
-use crate::ui::{self, unlock::UnlockAction, vault_view::VaultAction};
-use crate::vault::Vault;
+use crate::ui::entry_editor::EditTarget;
+use crate::ui::vault_view::{VaultAction, VaultViewState};
+use crate::ui::{self, unlock::UnlockAction};
+use crate::vault::{Deletion, Vault, VaultError};
 
 pub const APP_NAME: &str = "Gest MDP";
 
@@ -104,8 +106,70 @@ impl GestMdpApp {
                     Err(e) => format!("Erreur : {e:#}"),
                 });
             }
+            // Toutes les autres actions modifient la base.
+            edit => {
+                let (Some(vault), Screen::Unlocked(state)) = (&mut self.vault, &mut self.screen) else {
+                    return;
+                };
+                self.status = Some(match apply_edit(vault, state, edit) {
+                    Ok(message) => format!("{message} Pensez à enregistrer."),
+                    Err(e) => format!("Erreur : {e}."),
+                });
+            }
         }
     }
+}
+
+/// Exécute une modification de la base, met à jour la sélection en
+/// conséquence et renvoie le message à afficher.
+fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction) -> Result<String, VaultError> {
+    // « Entrée » est féminin, « Groupe » masculin : l'accord change.
+    let gone = |d: Deletion, feminine: bool| {
+        let e = if feminine { "e" } else { "" };
+        match d {
+            Deletion::MovedToRecycleBin => format!("déplacé{e} dans la corbeille."),
+            Deletion::Permanent => format!("supprimé{e} définitivement."),
+        }
+    };
+
+    Ok(match action {
+        VaultAction::SaveEntry(EditTarget::New(group), fields) => {
+            let id = vault.add_entry(group, &fields)?;
+            state.entry_saved(id);
+            "Entrée ajoutée.".to_owned()
+        }
+        VaultAction::SaveEntry(EditTarget::Existing(id), fields) => {
+            let changed = vault.update_entry(id, &fields)?;
+            state.entry_saved(id);
+            if changed { "Entrée modifiée." } else { "Aucune modification." }.to_owned()
+        }
+        VaultAction::DeleteEntry(id) => {
+            let deletion = vault.delete_entry(id)?;
+            state.entry_deleted(id);
+            format!("Entrée {}", gone(deletion, true))
+        }
+        VaultAction::AddGroup { parent, name } => {
+            let id = vault.add_group(parent, &name)?;
+            state.select_group(id);
+            format!("Groupe « {name} » créé.")
+        }
+        VaultAction::RenameGroup { id, name } => {
+            vault.rename_group(id, &name)?;
+            format!("Groupe renommé en « {name} ».")
+        }
+        VaultAction::DeleteGroup(id) => {
+            let deletion = vault.delete_group(id)?;
+            state.group_deleted(id);
+            format!("Groupe {}", gone(deletion, false))
+        }
+        VaultAction::EmptyRecycleBin => {
+            let count = vault.empty_recycle_bin();
+            format!("Corbeille vidée ({count} élément(s) effacé(s)).")
+        }
+        VaultAction::Save | VaultAction::Lock | VaultAction::CopyToClipboard(_) => {
+            unreachable!("traitées par handle_vault")
+        }
+    })
 }
 
 impl eframe::App for GestMdpApp {

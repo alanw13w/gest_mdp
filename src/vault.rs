@@ -536,6 +536,17 @@ impl Vault {
         self.db.iter_all_groups().map(|g| g.id()).find(|id| id.uuid() == uuid)
     }
 
+    /// Groupe qui contient l'entrée `id`.
+    pub fn entry_group(&self, id: EntryId) -> Option<GroupId> {
+        self.db.entry(id).map(|e| e.parent().id())
+    }
+
+    /// Supprimer un élément situé dans `location` l'effacera-t-il
+    /// définitivement (au lieu de le mettre à la corbeille) ?
+    pub fn deletes_permanently(&self, location: GroupId) -> bool {
+        self.db.meta.recyclebin_enabled == Some(false) || self.is_in_recycle_bin(location)
+    }
+
     /// Vrai si `group` est la corbeille ou se trouve dedans.
     pub fn is_in_recycle_bin(&self, group: GroupId) -> bool {
         let Some(bin) = self.recycle_bin() else { return false };
@@ -553,7 +564,7 @@ impl Vault {
     /// si besoin. `None` = effacer définitivement (corbeille désactivée, ou
     /// élément déjà dans la corbeille).
     fn recycle_bin_for_deletion(&mut self, location: GroupId) -> Option<GroupId> {
-        if self.db.meta.recyclebin_enabled == Some(false) || self.is_in_recycle_bin(location) {
+        if self.deletes_permanently(location) {
             return None;
         }
         if let Some(bin) = self.recycle_bin() {
@@ -900,6 +911,8 @@ mod tests {
         assert!(vault.search("mail").is_empty(), "la corbeille n'est pas cherchée");
 
         // 2e suppression (depuis la corbeille) : effacement définitif.
+        assert_eq!(vault.entry_group(mail_id), Some(bin));
+        assert!(vault.deletes_permanently(bin));
         assert_eq!(vault.delete_entry(mail_id).unwrap(), Deletion::Permanent);
         assert!(vault.entry_details(mail_id).is_none());
         assert!(vault.db().deleted_objects.contains_key(&mail_id.uuid()));

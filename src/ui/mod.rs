@@ -4,6 +4,7 @@
 //! il dessine, met à jour son état local (champs de saisie, sélection)
 //! et renvoie une action quand l'utilisateur demande quelque chose.
 
+pub mod dialogs;
 pub mod entry_editor;
 pub mod unlock;
 pub mod vault_view;

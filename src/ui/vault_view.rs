@@ -1,18 +1,22 @@
-//! Vue principale d'une base ouverte (lecture seule pour l'instant) :
+//! Vue principale d'une base ouverte :
 //!
 //! ```text
 //! | Enregistrer | Verrouiller |                     <- barre du haut
-//! | Groupes (arbre) | Entrées du groupe | Détail |
+//! | Groupes (arbre) | Entrées du groupe | Détail / Éditeur |
 //! ```
 //!
 //! La sélection (groupe, entrée) est mémorisée par identifiant dans
-//! `VaultViewState` ; sa logique est testée en bas du fichier.
+//! `VaultViewState` ; sa logique est testée en bas du fichier. Les
+//! modifications ne sont jamais faites ici : on renvoie une `VaultAction`
+//! que `app.rs` exécute.
 
 use chrono::{Local, NaiveDateTime, TimeZone, Utc};
 use eframe::egui;
 use zeroize::Zeroizing;
 
-use crate::vault::{EntryDetails, EntryId, EntrySummary, GroupId, GroupNode, Vault};
+use super::dialogs::{self, Dialog, DialogResult};
+use super::entry_editor::{self, EditTarget, EditorOutcome, EntryEditor};
+use crate::vault::{EntryDetails, EntryFields, EntryId, EntrySummary, GroupId, GroupNode, Vault};
 
 #[derive(Default)]
 pub struct VaultViewState {
@@ -25,8 +29,13 @@ pub struct VaultViewState {
     /// Texte de recherche ; non vide = on affiche les résultats de tous les
     /// groupes au lieu des entrées du groupe sélectionné.
     search: String,
-    /// Éditeur ouvert sur l'entrée sélectionnée (étape 5).
-    pub editor: Option<super::entry_editor::EntryEditor>,
+    /// Éditeur ouvert (nouvelle entrée ou modification). Tant qu'il est
+    /// ouvert, le reste de la vue est désactivé.
+    editor: Option<EntryEditor>,
+    /// Fenêtre modale ouverte (nom de groupe, confirmation…).
+    dialog: Option<Dialog>,
+    /// État d'affichage de la fenêtre modale (erreur, focus).
+    dialog_ui: dialogs::DialogUi,
 }
 
 impl VaultViewState {
@@ -64,17 +73,59 @@ impl VaultViewState {
     pub fn clear_search(&mut self) {
         self.search.clear();
     }
+
+    pub fn is_editing(&self) -> bool {
+        self.editor.is_some()
+    }
+
+    fn open_dialog(&mut self, dialog: Dialog) {
+        self.dialog = Some(dialog);
+        self.dialog_ui = dialogs::DialogUi::default();
+    }
+
+    // --- Appelées par app.rs après l'exécution d'une action ---------------
+
+    /// Une entrée vient d'être créée ou modifiée : on ferme l'éditeur et on
+    /// la sélectionne.
+    pub fn entry_saved(&mut self, id: EntryId) {
+        self.editor = None;
+        self.select_entry(id);
+    }
+
+    /// Une entrée vient d'être supprimée (ou mise à la corbeille).
+    pub fn entry_deleted(&mut self, id: EntryId) {
+        if self.selected_entry == Some(id) {
+            self.selected_entry = None;
+            self.show_password = false;
+        }
+    }
+
+    /// Un groupe vient d'être supprimé : s'il était affiché, on revient à
+    /// la racine.
+    pub fn group_deleted(&mut self, id: GroupId) {
+        if self.selected_group == Some(id) {
+            self.selected_group = None;
+            self.selected_entry = None;
+        }
+    }
 }
 
 /// Identifiant du champ de recherche (pour lui donner le focus avec Ctrl+F).
 fn search_field_id() -> egui::Id {
-    egui::Id::new("champ_recherche")
+    egui::Id::unique("champ_recherche")
 }
 
+/// Ce que l'utilisateur demande ; exécuté par `app.rs`.
 pub enum VaultAction {
     Save,
     Lock,
     CopyToClipboard(Zeroizing<String>),
+    SaveEntry(EditTarget, EntryFields),
+    DeleteEntry(EntryId),
+    AddGroup { parent: GroupId, name: String },
+    RenameGroup { id: GroupId, name: String },
+    DeleteGroup(GroupId),
+    EmptyRecycleBin,
 }
 
 /// Texte affiché à la place d'un mot de passe masqué. Longueur fixe :
@@ -83,38 +134,72 @@ pub const MASK: &str = "••••••••";
 
 pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Option<VaultAction> {
     let mut action = None;
+    let editing = state.is_editing();
+    let root = vault.root_id();
+    let bin = vault.recycle_bin();
 
     egui::Panel::top("barre").show(ui, |ui| {
-        ui.horizontal(|ui| {
-            if ui.button("Enregistrer").clicked() {
-                action = Some(VaultAction::Save);
-            }
-            if ui.button("Verrouiller").clicked() {
-                action = Some(VaultAction::Lock);
-            }
-            ui.separator();
-            ui.weak(vault.path().display().to_string());
+        ui.add_enabled_ui(!editing, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Enregistrer").clicked() {
+                    action = Some(VaultAction::Save);
+                }
+                if ui.button("Verrouiller").clicked() {
+                    action = Some(VaultAction::Lock);
+                }
+                ui.separator();
+                ui.weak(vault.path().display().to_string());
+            });
         });
     });
 
     egui::Panel::left("groupes")
         .resizable(true)
         .default_size(220.0)
+        .min_size(160.0)
         .show(ui, |ui| {
-            ui.heading("Groupes");
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                group_tree(ui, &vault.group_tree(), state, vault.root_id());
+            ui.add_enabled_ui(!editing, |ui| {
+                ui.heading("Groupes");
+                ui.weak("Clic droit : nouveau, renommer, supprimer");
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let ctx = TreeContext { root, bin, vault };
+                    group_tree(ui, &vault.group_tree(), state, &ctx);
+                });
             });
         });
 
     egui::Panel::right("detail")
         .resizable(true)
         .default_size(340.0)
+        .min_size(300.0)
         .show(ui, |ui| {
+            if let Some(editor) = &mut state.editor {
+                match entry_editor::show(ui, editor) {
+                    Some(EditorOutcome::Save(target, fields)) => {
+                        action = Some(VaultAction::SaveEntry(target, fields));
+                    }
+                    Some(EditorOutcome::Cancel) => state.editor = None,
+                    None => {}
+                }
+                return;
+            }
+
             ui.heading("Détail");
             ui.add_space(4.0);
-            match state.selected_entry.and_then(|id| vault.entry_details(id)) {
-                Some(details) => {
+            let selected = state.selected_entry.and_then(|id| Some((id, vault.entry_details(id)?)));
+            match selected {
+                Some((id, details)) => {
+                    ui.horizontal(|ui| {
+                        if ui.button("Modifier").clicked() {
+                            state.editor = Some(EntryEditor::edit(id, &details));
+                        }
+                        if ui.button("Supprimer").clicked() {
+                            let permanent = vault.entry_group(id).is_some_and(|g| vault.deletes_permanently(g));
+                            state.open_dialog(Dialog::DeleteEntry { id, title: details.title.clone(), permanent });
+                        }
+                    });
+                    ui.add_space(6.0);
                     if let Some(a) = entry_details(ui, &details, &mut state.show_password) {
                         action = Some(a);
                     }
@@ -126,21 +211,40 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         });
 
     egui::CentralPanel::default().show(ui, |ui| {
-        search_bar(ui, state);
-        ui.add_space(6.0);
+        ui.add_enabled_ui(!editing, |ui| {
+            search_bar(ui, state);
+            ui.add_space(6.0);
 
-        if state.is_searching() {
-            let results = vault.search(&state.search);
-            ui.heading(format!("Résultats ({})", results.len()));
-            let rows = results.iter().map(|r| (&r.entry, Some(r.group_name.as_str())));
-            entry_table(ui, rows, true, state, "Aucune entrée ne correspond à la recherche.");
-        } else {
-            ui.heading("Entrées");
-            let entries = vault.entries_in(state.current_group(vault.root_id()));
-            let rows = entries.iter().map(|e| (e, None));
-            entry_table(ui, rows, false, state, "Ce groupe ne contient aucune entrée.");
-        }
+            if state.is_searching() {
+                let results = vault.search(&state.search);
+                ui.heading(format!("Résultats ({})", results.len()));
+                let rows = results.iter().map(|r| (&r.entry, Some(r.group_name.as_str())));
+                entry_table(ui, rows, true, state, "Aucune entrée ne correspond à la recherche.");
+            } else {
+                let group = state.current_group(root);
+                ui.horizontal(|ui| {
+                    ui.heading("Entrées");
+                    if ui.button("+ Nouvelle entrée").clicked() {
+                        state.editor = Some(EntryEditor::new_entry(group));
+                    }
+                });
+                let entries = vault.entries_in(group);
+                let rows = entries.iter().map(|e| (e, None));
+                entry_table(ui, rows, false, state, "Ce groupe ne contient aucune entrée.");
+            }
+        });
     });
+
+    if let Some(dialog) = &mut state.dialog {
+        match dialogs::show(ui, dialog, &mut state.dialog_ui) {
+            DialogResult::Pending => {}
+            DialogResult::Cancelled => state.dialog = None,
+            DialogResult::Confirmed(a) => {
+                state.dialog = None;
+                action = Some(a);
+            }
+        }
+    }
 
     action
 }
@@ -168,34 +272,64 @@ fn search_bar(ui: &mut egui::Ui, state: &mut VaultViewState) {
     });
 }
 
+/// Informations communes à tout l'arbre.
+struct TreeContext<'a> {
+    root: GroupId,
+    bin: Option<GroupId>,
+    vault: &'a Vault,
+}
+
 /// Arbre des groupes, dessiné récursivement. Les groupes ayant des
-/// sous-groupes sont repliables (ouverts par défaut).
-fn group_tree(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, root: GroupId) {
-    let selected = state.current_group(root) == node.id;
+/// sous-groupes sont repliables (ouverts par défaut). Clic droit = menu.
+fn group_tree(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
+    let selected = state.current_group(ctx.root) == node.id;
     let name = if node.name.is_empty() { "(racine)" } else { node.name.as_str() };
-    let label = format!("{name} ({})", node.entry_count);
+    let icon = if Some(node.id) == ctx.bin { "🗑 " } else { "" };
+    let label = format!("{icon}{name} ({})", node.entry_count);
+
+    let group_label = |ui: &mut egui::Ui, state: &mut VaultViewState| {
+        let response = ui.selectable_label(selected, label.clone());
+        if response.clicked() {
+            state.select_group(node.id);
+        }
+        response.context_menu(|ui| group_menu(ui, node, state, ctx));
+    };
 
     if node.children.is_empty() {
         ui.horizontal(|ui| {
             // Décalage pour s'aligner avec les groupes qui ont une flèche.
             ui.add_space(ui.spacing().indent);
-            if ui.selectable_label(selected, label).clicked() {
-                state.select_group(node.id);
-            }
+            group_label(ui, state);
         });
     } else {
         let id = ui.make_persistent_id(node.id);
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| {
-                if ui.selectable_label(selected, label).clicked() {
-                    state.select_group(node.id);
-                }
-            })
+            .show_header(ui, |ui| group_label(ui, state))
             .body(|ui| {
                 for child in &node.children {
-                    group_tree(ui, child, state, root);
+                    group_tree(ui, child, state, ctx);
                 }
             });
+    }
+}
+
+/// Menu contextuel (clic droit) d'un groupe.
+fn group_menu(ui: &mut egui::Ui, node: &GroupNode, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
+    if ui.button("Nouveau sous-groupe…").clicked() {
+        state.open_dialog(Dialog::NewGroup { parent: node.id, name: String::new() });
+    }
+    if ui.button("Renommer…").clicked() {
+        state.open_dialog(Dialog::RenameGroup { id: node.id, name: node.name.clone() });
+    }
+    if node.id != ctx.root && ui.button("Supprimer…").clicked() {
+        let permanent = ctx.vault.deletes_permanently(node.id);
+        state.open_dialog(Dialog::DeleteGroup { id: node.id, name: node.name.clone(), permanent });
+    }
+    if Some(node.id) == ctx.bin {
+        ui.separator();
+        if ui.button("Vider la corbeille…").clicked() {
+            state.open_dialog(Dialog::EmptyRecycleBin);
+        }
     }
 }
 
@@ -369,5 +503,42 @@ mod tests {
 
         state.clear_search();
         assert!(!state.is_searching() && state.search.is_empty());
+    }
+
+    #[test]
+    fn saving_an_entry_closes_editor_and_selects_it() {
+        let mut state = VaultViewState::default();
+        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        assert!(state.is_editing());
+
+        let id = EntryId::new();
+        state.entry_saved(id);
+        assert!(!state.is_editing());
+        assert_eq!(state.selected_entry(), Some(id));
+    }
+
+    #[test]
+    fn deleting_the_selected_entry_clears_selection() {
+        let mut state = VaultViewState::default();
+        let (e1, e2) = (EntryId::new(), EntryId::new());
+        state.select_entry(e1);
+
+        state.entry_deleted(e2); // une autre entrée : sélection inchangée
+        assert_eq!(state.selected_entry(), Some(e1));
+
+        state.entry_deleted(e1);
+        assert_eq!(state.selected_entry(), None);
+    }
+
+    #[test]
+    fn deleting_the_displayed_group_goes_back_to_root() {
+        let mut state = VaultViewState::default();
+        let (root, g) = (GroupId::new(), GroupId::new());
+        state.select_group(g);
+        state.select_entry(EntryId::new());
+
+        state.group_deleted(g);
+        assert_eq!(state.current_group(root), root);
+        assert_eq!(state.selected_entry(), None);
     }
 }
