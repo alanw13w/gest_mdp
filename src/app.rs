@@ -17,6 +17,7 @@ use crate::idle::{self, IdleTimer};
 use crate::recent::RecentFiles;
 use crate::ui::entry_editor::EditTarget;
 use crate::ui::vault_view::{VaultAction, VaultViewState};
+use crate::ui::toast::Toasts;
 use crate::ui::unsaved::{self, PendingExit};
 use crate::ui::{self, unlock::UnlockAction};
 use crate::vault::{Deletion, Vault, VaultError};
@@ -42,8 +43,8 @@ pub struct GestMdpApp {
     /// Bases ouvertes récemment (chemins uniquement), sauvegardées entre
     /// deux lancements.
     recent: RecentFiles,
-    /// Dernier message d'erreur/info à afficher en bas de fenêtre.
-    status: Option<String>,
+    /// Notification en cours (« Entrée ajoutée », erreur…), qui s'efface seule.
+    toasts: Toasts,
     /// Titre actuellement affiché par la fenêtre.
     window_title: String,
     /// Question « Enregistrer les modifications ? » en cours, avec ce que
@@ -75,7 +76,7 @@ impl GestMdpApp {
             screen: Screen::Locked(locked_form(&recent)),
             vault: None,
             recent,
-            status: None,
+            toasts: Toasts::default(),
             window_title: APP_NAME.to_owned(),
             exit_prompt: None,
             exit_prompt_error: None,
@@ -110,8 +111,13 @@ impl GestMdpApp {
             self.idle.touch(now); // ne pas reposer la question à chaque image
         } else {
             self.lock();
-            self.status = Some(message);
+            self.notify(message);
         }
+    }
+
+    /// Affiche une notification brève.
+    fn notify(&mut self, text: impl Into<String>) {
+        self.toasts.show(text, Instant::now());
     }
 
     fn has_unsaved_changes(&self) -> bool {
@@ -123,7 +129,7 @@ impl GestMdpApp {
     fn lock(&mut self) {
         self.vault = None;
         self.screen = Screen::Locked(locked_form(&self.recent));
-        self.status = None;
+        self.toasts.dismiss();
         self.clear_clipboard_now();
     }
 
@@ -134,7 +140,7 @@ impl GestMdpApp {
         if let Some(secret) = self.clipboard.take_due(now)
             && matches!(clipboard::clear_if_unchanged(&secret), Ok(true))
         {
-            self.status = Some("Presse-papiers effacé.".to_owned());
+            self.notify("Presse-papiers effacé.");
         }
         if let Some(remaining) = self.clipboard.remaining(now) {
             ctx.request_repaint_after(remaining);
@@ -283,10 +289,11 @@ impl GestMdpApp {
         match action {
             VaultAction::Save => {
                 if let Some(vault) = &mut self.vault {
-                    self.status = Some(match vault.save() {
+                    let message = match vault.save() {
                         Ok(()) => "Base enregistrée.".to_owned(),
                         Err(e) => format!("Erreur : {e}."),
-                    });
+                    };
+                    self.notify(message);
                 }
             }
             VaultAction::Lock => {
@@ -297,27 +304,29 @@ impl GestMdpApp {
                 }
             }
             VaultAction::CopyToClipboard(secret) => {
-                self.status = Some(match clipboard::copy(&secret) {
+                let message = match clipboard::copy(&secret) {
                     Ok(()) => {
                         self.clipboard.start(secret, Instant::now());
                         format!("Copié dans le presse-papiers (effacé dans {} s).", CLEAR_AFTER.as_secs())
                     }
                     Err(e) => format!("Erreur : {e:#}"),
-                });
+                };
+                self.notify(message);
             }
             // Toutes les autres actions modifient la base.
             edit => {
                 let (Some(vault), Screen::Unlocked(state)) = (&mut self.vault, &mut self.screen) else {
                     return;
                 };
-                self.status = Some(match apply_edit(vault, state, edit) {
+                let message = match apply_edit(vault, state, edit) {
                     Ok(message) => format!("{message} Pensez à enregistrer."),
                     Err(e) => format!("Erreur : {e}."),
-                });
+                };
                 // Une suppression peut faire disparaître un sous-groupe ou une
                 // entrée encore sélectionnés : on ne garde pas de sélection orpheline.
                 let db = vault.db();
                 state.forget_missing(|g| db.group(g).is_some(), |e| db.entry(e).is_some());
+                self.notify(message);
             }
         }
     }
@@ -395,13 +404,6 @@ impl eframe::App for GestMdpApp {
             self.idle.touch(Instant::now());
         }
 
-        // Barre d'état en bas de la fenêtre (les panneaux latéraux doivent
-        // être ajoutés avant le panneau central).
-        if let Some(status) = &self.status {
-            egui::Panel::bottom("statut").show(ui, |ui| {
-                ui.label(status);
-            });
-        }
 
         // Écran à afficher à la prochaine image, si on doit en changer.
         // On ne peut pas remplacer `self.screen` pendant le `match`, car
@@ -412,7 +414,7 @@ impl eframe::App for GestMdpApp {
         match &mut self.screen {
             Screen::Locked(form) => {
                 // `form` emprunte `self.screen` ; on ne touche donc ici qu'aux
-                // AUTRES champs (opening, vault, recent, status) : Rust accepte
+                // AUTRES champs (opening, vault, recent, toasts) : Rust accepte
                 // ces emprunts de champs distincts.
 
                 // 1. Une ouverture lancée en arrière-plan est-elle terminée ?
@@ -423,7 +425,7 @@ impl eframe::App for GestMdpApp {
                             // Retenue seulement après une ouverture réussie.
                             self.recent.push(vault.path());
                             self.vault = Some(vault);
-                            self.status = None;
+                            self.toasts.dismiss();
                             self.idle.touch(Instant::now());
                             next_screen = Some(Screen::Unlocked(Default::default()));
                         }
@@ -465,6 +467,7 @@ impl eframe::App for GestMdpApp {
         }
 
         self.exit_prompt_ui(&ctx);
+        ui::toast::show(&ctx, &mut self.toasts);
         self.sync_window_title(&ctx);
     }
 
