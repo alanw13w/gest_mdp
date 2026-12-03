@@ -1,0 +1,14 @@
+﻿Gest MDP est un gestionnaire de mots de passe compatible avec les bases
+KeePass / KeePassXC (fichiers .kdbx).
+
+C'est un projet de découverte, écrit pour apprendre Rust. Il n'a pas fait
+l'objet d'un audit de sécurité : ne l'utilisez pas pour vos vrais mots de
+passe, préférez KeePassXC.
+
+Ce que fait l'installation :
+- copie Gest MDP dans le dossier choisi ;
+- ajoute un raccourci au menu Démarrer (et au bureau si vous le cochez) ;
+- l'ajoute à « Applications installées », d'où on peut le désinstaller.
+
+Vos bases .kdbx ne sont jamais touchées, ni à l'installation ni à la
+désinstallation.
