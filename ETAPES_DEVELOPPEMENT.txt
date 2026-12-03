@@ -432,6 +432,33 @@ KDBX 4). 124 tests.
 
 
 --------------------------------------------------------------------------------
+ÉTAPE 12 - Ne plus perdre la saisie en cours dans l'éditeur        [EN COURS]
+--------------------------------------------------------------------------------
+Pourquoi : dernière limite qui fait perdre des données. Une modification
+tapée dans l'éditeur d'entrée mais pas encore validée n'est pas comptée
+comme « non enregistrée » : fermer la fenêtre (ou le verrouillage
+automatique) la jette sans rien demander.
+
+[ ] EntryEditor garde les champs de départ : has_changes() dit si la
+    copie de travail diffère (nouvelle entrée : dès qu'un champ est rempli)
+    + tests
+[ ] La saisie en cours compte comme modification non enregistrée : la
+    fermeture de la fenêtre et le verrouillage automatique posent la
+    question « Enregistrer ? » (éditeur ouvert sans changement : rien)
+[ ] Question adaptée : elle dit qu'une entrée est en cours de modification
+    (texte choisi par une fonction pure, testée)
+[ ] « Enregistrer » valide d'abord l'entrée (mêmes règles que Valider :
+    titre obligatoire pour une nouvelle entrée), puis enregistre la base.
+    Si la validation ou l'enregistrement échoue : on reste, l'erreur
+    s'affiche dans la question. « Ne pas enregistrer » jette tout.
+[ ] README : retirer la limite connue
+
+Critère de fin : je tape un nouveau mot de passe sans valider, je ferme la
+fenêtre : la question est posée, « Enregistrer » écrit l'entrée et la
+base ; je rouvre la base, le nouveau mot de passe est là.
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)
