@@ -16,7 +16,8 @@ passe** : préférez KeePassXC.
   Argon2id)
 - Conversion des bases KDBX 3 en KDBX 4 à l'enregistrement, après
   confirmation : l'original est gardé à côté (`base (KDBX 3).kdbx`) et la
-  base convertie est relue et comparée à l'originale avant de la remplacer
+  base convertie est relue et comparée à la base ouverte avant de remplacer
+  le fichier
 - Liste des 5 dernières bases ouvertes, la dernière étant présélectionnée
 - Arborescence des groupes, liste des entrées, détail d'une entrée
 - Recherche dans toutes les entrées (titre, utilisateur, URL)
@@ -68,9 +69,18 @@ Trois bases de test, avec des données factices, sont fournies dans
 
 | Base | Mot de passe maître | Contenu |
 |---|---|---|
-| `keepassxc.kdbx` | `test` | Créée par KeePassXC, KDBX 3.1. L'enregistrer la convertit en KDBX 4 : faites-le sur une **copie**, pour garder la base de test au format KDBX 3. |
+| `keepassxc.kdbx` | `test` | Créée par KeePassXC, KDBX 3.1. L'enregistrer la convertit en KDBX 4 : faites-le sur une **copie** (voir plus bas). |
 | `keepassxc4.kdbx` | `test` | KDBX 4, avec un champ personnalisé, un historique et une pièce jointe. |
 | `test.kdbx` | `Pa$$w0rd` | Créée par Gest MDP : KDBX 4.1, Argon2id. |
+
+Pourquoi une copie pour `keepassxc.kdbx` : les tests ont besoin d'une base
+KDBX 3. Convertie sur place, elle passerait en KDBX 4, trois tests
+échoueraient (`cargo test`) et la copie de l'original,
+`keepassxc (KDBX 3).kdbx`, apparaîtrait comme fichier non suivi dans git.
+Pour la remettre en état : `git checkout tests/donnees/keepassxc.kdbx`.
+
+Dans un terminal, écrivez `'Pa$$w0rd'` entre apostrophes : entre guillemets
+doubles, le shell remplace `$$` par un numéro de processus.
 
 Pour essayer le verrouillage automatique sans attendre 5 minutes :
 
@@ -143,10 +153,10 @@ pures, hors du code d'interface, pour pouvoir être testée.
 cargo test
 ```
 
-123 tests : couche données (ouverture, enregistrement, modification,
-recherche, conversion KDBX 3 sans perte), générateur, minuteries, et la
-logique des écrans (formulaires, dialogues, raccourcis), écrite hors egui
-pour être testable.
+Les tests couvrent la couche données (ouverture, enregistrement,
+modification, recherche, conversion KDBX 3 sans perte), le générateur, les
+minuteries, et la logique des écrans (formulaires, dialogues, raccourcis),
+écrite hors egui pour être testable.
 
 Deux vérifications manuelles produisent des bases à relire avec KeePassXC :
 

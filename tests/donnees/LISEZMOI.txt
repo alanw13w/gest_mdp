@@ -37,5 +37,7 @@ test.kdbx
   essayer l'application sur une base « maison » ; aucun test automatique
   ne l'utilise (Argon2 à 64 Mio rendrait les tests lents).
   Mot de passe maître : Pa$$w0rd
+    (dans un terminal, entre apostrophes : 'Pa$$w0rd' ; entre guillemets
+    doubles, le shell remplace $$ par un numéro de processus)
   Contenu : groupe racine "test" > entrée "adobe"
             (utilisateur alice@exemple.ch, mot de passe 1234), sans historique

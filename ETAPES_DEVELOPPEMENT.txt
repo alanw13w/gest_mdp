@@ -414,7 +414,8 @@ ni perdre.
     2. base convertie écrite dans .tmp, RELUE avec le mot de passe et
        comparée à la base en mémoire (Database implémente PartialEq :
        entrées, mots de passe, historique, pièces jointes, métadonnées)
-    3. au moindre écart : arrêt, l'original n'a pas été touché
+    3. au moindre écart : arrêt, l'original n'a pas été touché et sa
+       copie, devenue inutile, est supprimée
 [x] save() refuse toujours le KDBX 3 (NeedsConversion) : pas de conversion
     sans confirmation
 [x] Bandeau « Base au format KDBX 3.1 » + bouton « Convertir maintenant… »
@@ -422,11 +423,12 @@ ni perdre.
     (format, compatibilité KeePass 2.35+ / KeePassXC 2.3+, nom de la copie)
 [x] Tests : rien de perdu après conversion (comparaison complète + mots de
     passe, champ protégé, pièce jointe), original identique et lisible,
-    copie existante jamais écrasée, KDBX 4 refusé, vérification qui détecte
-    un écart, interception d'Enregistrer
+    copie existante jamais écrasée, échec sans copie laissée derrière,
+    KDBX 4 refusé, vérification qui détecte un écart, interception
+    d'Enregistrer
 
 Les réglages de chiffrement sont gardés (AES-KDF, Salsa20 : valides en
-KDBX 4). 123 tests.
+KDBX 4). 124 tests.
 
 
 --------------------------------------------------------------------------------
