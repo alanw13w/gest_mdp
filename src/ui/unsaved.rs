@@ -38,19 +38,41 @@ pub fn resolve(choice: Choice, save: impl FnOnce() -> Result<(), String>) -> Res
     }
 }
 
-/// Affiche la question. `error` : échec d'un enregistrement précédent.
-pub fn show(ctx: &egui::Context, pending: PendingExit, error: Option<&str>) -> Option<Choice> {
-    let mut choice = None;
+/// Ce qui n'est pas encore enregistré.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unsaved {
+    /// Une entrée est ouverte dans l'éditeur avec des changements non validés.
+    pub entry_in_editor: bool,
+    /// La base a des modifications non enregistrées sur le disque.
+    pub vault: bool,
+}
+
+/// Texte de la question, selon ce qui risque d'être perdu.
+pub fn question(pending: PendingExit, unsaved: Unsaved) -> String {
     let action = match pending {
         PendingExit::Lock => "verrouiller",
         PendingExit::Close => "fermer",
     };
+    match (unsaved.entry_in_editor, unsaved.vault) {
+        (true, false) => format!(
+            "Une entrée est en cours de modification et n'a pas été validée. L'enregistrer dans la base avant de {action} ?"
+        ),
+        (true, true) => format!(
+            "Une entrée est en cours de modification et la base contient d'autres modifications non enregistrées. Tout enregistrer avant de {action} ?"
+        ),
+        _ => format!("La base contient des modifications qui ne sont pas encore enregistrées. Les enregistrer avant de {action} ?"),
+    }
+}
+
+/// Affiche la question. `error` : échec d'un enregistrement précédent.
+pub fn show(ctx: &egui::Context, pending: PendingExit, unsaved: Unsaved, error: Option<&str>) -> Option<Choice> {
+    let mut choice = None;
 
     let modal = egui::Modal::new(egui::Id::unique("modifications_non_enregistrees")).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.heading("Modifications non enregistrées");
         ui.add_space(8.0);
-        ui.label(format!("La base contient des modifications qui ne sont pas encore enregistrées. Les enregistrer avant de {action} ?"));
+        ui.label(question(pending, unsaved));
 
         if let Some(error) = error {
             ui.add_space(6.0);
@@ -110,5 +132,30 @@ mod tests {
     fn cancel_stays_without_saving() {
         let result = resolve(Choice::Cancel, || panic!("ne doit pas enregistrer"));
         assert_eq!(result, Ok(false));
+    }
+
+    fn unsaved(entry_in_editor: bool, vault: bool) -> Unsaved {
+        Unsaved { entry_in_editor, vault }
+    }
+
+    #[test]
+    fn question_names_the_action() {
+        assert!(question(PendingExit::Lock, unsaved(false, true)).ends_with("avant de verrouiller ?"));
+        assert!(question(PendingExit::Close, unsaved(true, false)).ends_with("avant de fermer ?"));
+    }
+
+    #[test]
+    fn question_says_what_would_be_lost() {
+        let base_only = question(PendingExit::Close, unsaved(false, true));
+        assert!(base_only.starts_with("La base contient"));
+        assert!(!base_only.contains("entrée"));
+
+        let entry_only = question(PendingExit::Close, unsaved(true, false));
+        assert!(entry_only.contains("entrée est en cours de modification"));
+        assert!(!entry_only.contains("d'autres modifications"));
+
+        let both = question(PendingExit::Close, unsaved(true, true));
+        assert!(both.contains("entrée est en cours de modification"));
+        assert!(both.contains("Tout enregistrer"));
     }
 }

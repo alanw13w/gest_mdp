@@ -95,6 +95,11 @@ impl EntryEditor {
         Some(EditorOutcome::Save(self.target, self.fields.clone()))
     }
 
+    /// Message affiché après une validation refusée.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     /// Place un mot de passe généré dans le champ, en clair pour que
     /// l'utilisateur le voie ; ou affiche pourquoi la génération a échoué.
     pub fn apply_generated(&mut self, result: Result<Zeroizing<String>, GeneratorError>) {

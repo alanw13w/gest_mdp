@@ -137,6 +137,14 @@ impl GestMdpApp {
         self.vault.as_ref().is_some_and(Vault::is_dirty)
     }
 
+    /// Ce qui serait perdu en verrouillant / fermant maintenant.
+    fn unsaved(&self) -> unsaved::Unsaved {
+        unsaved::Unsaved {
+            entry_in_editor: matches!(&self.screen, Screen::Unlocked(state) if state.has_pending_entry()),
+            vault: self.vault.as_ref().is_some_and(Vault::is_dirty),
+        }
+    }
+
     /// Verrouille : détruire le Vault efface la clé (mot de passe maître)
     /// de la mémoire. Un secret encore dans le presse-papiers est effacé.
     fn lock(&mut self) {
@@ -179,7 +187,7 @@ impl GestMdpApp {
     /// exécute la réponse.
     fn exit_prompt_ui(&mut self, ctx: &egui::Context) {
         let Some(pending) = self.exit_prompt else { return };
-        let Some(choice) = unsaved::show(ctx, pending, self.exit_prompt_error.as_deref()) else {
+        let Some(choice) = unsaved::show(ctx, pending, self.unsaved(), self.exit_prompt_error.as_deref()) else {
             return;
         };
 

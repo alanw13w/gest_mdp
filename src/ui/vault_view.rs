@@ -116,6 +116,29 @@ impl VaultViewState {
         self.editor.is_some()
     }
 
+    /// Une entrée est-elle ouverte dans l'éditeur avec des changements pas
+    /// encore validés ? (Éditeur ouvert sans rien toucher : non.)
+    pub fn has_pending_entry(&self) -> bool {
+        self.editor.as_ref().is_some_and(EntryEditor::has_changes)
+    }
+
+    /// Valide l'entrée en cours d'édition comme le bouton « Valider »,
+    /// pour l'enregistrer avant de verrouiller / fermer.
+    /// `Ok(None)` : rien à valider ; `Err` : validation refusée (message).
+    pub fn submit_pending_entry(&mut self) -> Result<Option<VaultAction>, String> {
+        let Some(editor) = self.editor.as_mut().filter(|e| e.has_changes()) else {
+            return Ok(None);
+        };
+        match editor.submit() {
+            Some(EditorOutcome::Save(target, fields)) => Ok(Some(VaultAction::SaveEntry(target, fields))),
+            // Affiché après « Impossible d'enregistrer : ».
+            _ => {
+                let reason = editor.error().unwrap_or("Validation refusée.").trim_end_matches('.').to_lowercase();
+                Err(format!("{reason} (entrée en cours de modification)."))
+            }
+        }
+    }
+
     /// Les raccourcis de la vue (Ctrl+F…) ne sont actifs que si aucun
     /// éditeur ni dialogue n'est ouvert.
     pub fn shortcuts_enabled(&self) -> bool {
@@ -878,6 +901,47 @@ mod tests {
         state.entry_saved(id);
         assert!(!state.is_editing());
         assert_eq!(state.selected_entry(), Some(id));
+    }
+
+    #[test]
+    fn only_a_changed_editor_is_a_pending_entry() {
+        let mut state = VaultViewState::default();
+        assert!(!state.has_pending_entry(), "pas d'éditeur");
+        assert!(matches!(state.submit_pending_entry(), Ok(None)));
+
+        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        assert!(!state.has_pending_entry(), "éditeur ouvert, rien tapé");
+        assert!(matches!(state.submit_pending_entry(), Ok(None)));
+
+        state.editor.as_mut().unwrap().fields.title = "Banque".into();
+        assert!(state.has_pending_entry());
+    }
+
+    #[test]
+    fn pending_entry_is_submitted_like_the_validate_button() {
+        let group = GroupId::new();
+        let mut state = VaultViewState::default();
+        state.editor = Some(EntryEditor::new_entry(group));
+        state.editor.as_mut().unwrap().fields.title = "Banque".into();
+
+        let Ok(Some(VaultAction::SaveEntry(target, fields))) = state.submit_pending_entry() else {
+            panic!("SaveEntry attendu");
+        };
+        assert_eq!(target, EditTarget::New(group));
+        assert_eq!(fields.title, "Banque");
+    }
+
+    #[test]
+    fn pending_entry_without_title_is_refused_with_a_reason() {
+        let mut state = VaultViewState::default();
+        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        state.editor.as_mut().unwrap().fields.username = "bob".into();
+
+        let Err(message) = state.submit_pending_entry() else {
+            panic!("validation refusée attendue");
+        };
+        assert_eq!(message, "le titre est obligatoire (entrée en cours de modification).");
+        assert!(state.is_editing(), "l'éditeur reste ouvert");
     }
 
     #[test]
