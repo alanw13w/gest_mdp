@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDateTime;
 use keepass::config::{DatabaseVersion, KdfConfig};
 use keepass::db::{DatabaseOpenError, GroupRef, Times, Value, fields};
-use keepass::{Database, DatabaseKey};
+use keepass::{CURRENT_TARGET_DATABASE_VERSION, Database, DatabaseKey};
 use zeroize::Zeroizing;
 
 /// Erreurs présentées à l'utilisateur.
@@ -33,8 +33,14 @@ pub enum VaultError {
     #[error("version de base KeePass non supportée")]
     UnsupportedVersion,
 
-    #[error("base au format {0} : l'enregistrement n'est possible qu'en KDBX 4")]
-    ReadOnlyFormat(String),
+    #[error("base au format {0} : elle doit d'abord être convertie en KDBX 4")]
+    NeedsConversion(String),
+
+    #[error("la base est déjà au format KDBX 4")]
+    NotOldFormat,
+
+    #[error("la base convertie relue ne correspond pas à l'originale : rien n'a été modifié")]
+    ConversionCheck,
 
     #[error("fichier illisible ou corrompu ({0})")]
     Corrupted(String),
@@ -144,18 +150,76 @@ impl Vault {
     ///   3. renommage `.tmp` -> fichier final
     /// Si le programme plante en 1 ou 2, l'original est intact.
     pub fn save(&mut self) -> Result<(), VaultError> {
-        if !matches!(self.db.config.version, DatabaseVersion::KDB4(_)) {
-            return Err(VaultError::ReadOnlyFormat(self.db.config.version.to_string()));
+        if let Some(format) = self.old_format() {
+            return Err(VaultError::NeedsConversion(format));
         }
         // La bibliothèque n'écrit que la dernière version mineure (KDBX 4.1).
         // KeePassXC crée souvent des bases KDBX 4.0 : on les met à niveau,
         // ce que KeePass et KeePassXC lisent sans problème.
         self.db.upgrade().map_err(|e| VaultError::Encrypt(e.to_string()))?;
 
+        self.replace_file(&self.db, false)?;
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Format ancien (« KDBX 3.1 ») si la base ne peut pas être enregistrée
+    /// telle quelle et doit d'abord être convertie en KDBX 4.
+    pub fn old_format(&self) -> Option<String> {
+        match self.db.config.version {
+            DatabaseVersion::KDB4(_) => None,
+            DatabaseVersion::KDB3(minor) => Some(format!("KDBX 3.{minor}")),
+            ref other => Some(other.to_string()),
+        }
+    }
+
+    /// Convertit une base KDBX 3 en KDBX 4 et l'enregistre (avec les
+    /// modifications en cours). La bibliothèque ne sait écrire que du KDBX 4 ;
+    /// les réglages de chiffrement (AES-KDF, Salsa20…) restent valides en
+    /// KDBX 4 et sont gardés tels quels.
+    ///
+    /// Garde-fous, dans l'ordre :
+    ///   1. le fichier d'origine est copié à côté (« base (KDBX 3).kdbx »),
+    ///      sans jamais écraser une copie existante, et la copie est vérifiée ;
+    ///   2. la base convertie est écrite dans `.tmp`, puis RELUE avec le mot
+    ///      de passe et comparée à la base en mémoire : au moindre écart,
+    ///      on s'arrête et le fichier d'origine n'a pas été touché ;
+    ///   3. seulement alors, `.tmp` remplace le fichier.
+    ///
+    /// Renvoie le chemin de la copie de l'original.
+    pub fn convert_to_kdbx4(&mut self) -> Result<PathBuf, VaultError> {
+        if !matches!(self.db.config.version, DatabaseVersion::KDB3(_)) {
+            return Err(VaultError::NotOldFormat);
+        }
+
+        let backup = free_backup_path(&self.path);
+        fs::copy(&self.path, &backup)?;
+        if fs::read(&backup)? != fs::read(&self.path)? {
+            let _ = fs::remove_file(&backup);
+            return Err(VaultError::Io(io::Error::other("la copie de l'original est incomplète")));
+        }
+
+        let mut converted = self.db.clone();
+        converted.config.version = CURRENT_TARGET_DATABASE_VERSION;
+        self.replace_file(&converted, true)?;
+
+        self.db = converted;
+        self.dirty = false;
+        Ok(backup)
+    }
+
+    /// Écrit `db` à la place du fichier, sans jamais laisser le fichier
+    /// d'origine dans un état intermédiaire (voir `save`). Avec `check`, le
+    /// fichier écrit est relu et comparé à `db` avant de remplacer l'original.
+    fn replace_file(&self, db: &Database, check: bool) -> Result<(), VaultError> {
         let tmp = with_suffix(&self.path, ".tmp");
         let bak = with_suffix(&self.path, ".bak");
 
-        if let Err(e) = self.write_to(&tmp) {
+        let mut written = self.write_to(db, &tmp);
+        if check && written.is_ok() {
+            written = self.check_written(&tmp, db);
+        }
+        if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -163,8 +227,16 @@ impl Vault {
             fs::copy(&self.path, &bak)?;
         }
         fs::rename(&tmp, &self.path)?;
-        self.dirty = false;
         Ok(())
+    }
+
+    /// Relit le fichier `path` avec la clé de la base et vérifie qu'il redonne
+    /// exactement `expected` : groupes, entrées, mots de passe, historique,
+    /// pièces jointes, métadonnées et réglages.
+    fn check_written(&self, path: &Path, expected: &Database) -> Result<(), VaultError> {
+        let data = fs::read(path)?;
+        let reread = Database::parse(&data, self.key.clone()).map_err(|_| VaultError::ConversionCheck)?;
+        if &reread == expected { Ok(()) } else { Err(VaultError::ConversionCheck) }
     }
 
     /// Des modifications attendent-elles d'être enregistrées ?
@@ -172,10 +244,9 @@ impl Vault {
         self.dirty
     }
 
-    fn write_to(&self, target: &Path) -> Result<(), VaultError> {
+    fn write_to(&self, db: &Database, target: &Path) -> Result<(), VaultError> {
         let mut writer = BufWriter::new(File::create(target)?);
-        self.db
-            .save(&mut writer, self.key.clone())
+        db.save(&mut writer, self.key.clone())
             .map_err(|e| VaultError::Encrypt(e.to_string()))?;
         // Vider le tampon puis forcer l'écriture physique sur le disque.
         let file = writer.into_inner().map_err(|e| e.into_error())?;
@@ -673,6 +744,21 @@ fn is_kdbx3(data: &[u8]) -> bool {
     matches!(Database::get_version(&mut reader), Ok(DatabaseVersion::KDB3(_)))
 }
 
+/// Chemin libre pour la copie d'une base avant conversion :
+/// `base.kdbx` -> `base (KDBX 3).kdbx`, ou `base (KDBX 3) 2.kdbx` si le
+/// premier existe déjà, etc. Extension .kdbx : la copie s'ouvre telle quelle
+/// dans KeePass ou Gest MDP.
+fn free_backup_path(path: &Path) -> PathBuf {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    (1..)
+        .map(|n| {
+            let number = if n == 1 { String::new() } else { format!(" {n}") };
+            path.with_file_name(format!("{stem} (KDBX 3){number}.kdbx"))
+        })
+        .find(|candidate| !candidate.exists())
+        .expect("un nom libre finit par être trouvé")
+}
+
 /// `base.kdbx` + `.tmp` -> `base.kdbx.tmp`
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = OsString::from(path.as_os_str());
@@ -1128,8 +1214,109 @@ mod tests {
         let mut vault = Vault::open(&path, "test").unwrap();
 
         vault.add_group(vault.root_id(), "Nouveau").unwrap();
-        assert!(vault.save().is_err());
+        assert!(matches!(vault.save(), Err(VaultError::NeedsConversion(_))));
         assert!(vault.is_dirty(), "les modifications ne sont toujours pas sur disque");
+    }
+
+    /// Copie la base KeePassXC au format KDBX 3 dans `dir`.
+    fn kdbx3_copy(dir: &Path) -> PathBuf {
+        let path = dir.join("ancienne.kdbx");
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc.kdbx"), &path).unwrap();
+        path
+    }
+
+    #[test]
+    fn kdbx3_is_reported_as_old_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Vault::open(&kdbx3_copy(dir.path()), "test").unwrap();
+        assert_eq!(old.old_format().as_deref(), Some("KDBX 3.1"));
+
+        let new = create_fast(&dir.path().join("neuve.kdbx"));
+        assert_eq!(new.old_format(), None);
+    }
+
+    /// Le cœur de la conversion : rien ne doit se perdre, ni dans la base
+    /// convertie, ni dans la copie de l'original.
+    #[test]
+    fn converting_kdbx3_loses_nothing_and_keeps_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = kdbx3_copy(dir.path());
+        let original_bytes = fs::read(&path).unwrap();
+        let mut vault = Vault::open(&path, "test").unwrap();
+
+        // Des modifications pas encore enregistrées, avec ce que Gest MDP
+        // n'affiche pas : champ personnalisé protégé et pièce jointe.
+        let group = vault.add_group(vault.root_id(), "Ajouté avant conversion").unwrap();
+        let id = vault.add_entry(group, &fields("Nouvelle", "carol", "mdp-nouveau")).unwrap();
+        {
+            let mut entry = vault.db_mut().entry_mut(id).unwrap();
+            entry.set_protected("Code PIN", "4321");
+            entry.add_attachment("note.txt", Value::protected(b"contenu".to_vec()));
+        }
+        let mut expected = vault.db().clone();
+
+        let backup = vault.convert_to_kdbx4().unwrap();
+        assert!(!vault.is_dirty());
+        assert_eq!(vault.old_format(), None);
+
+        // L'original est intact, octet pour octet, et s'ouvre toujours.
+        assert_eq!(backup, dir.path().join("ancienne (KDBX 3).kdbx"));
+        assert_eq!(fs::read(&backup).unwrap(), original_bytes);
+        assert_eq!(Vault::open(&backup, "test").unwrap().old_format().as_deref(), Some("KDBX 3.1"));
+
+        // La base convertie contient exactement la même chose (entrées,
+        // mots de passe, historique, pièces jointes…) ; seul le format change.
+        let reopened = Vault::open(&path, "test").unwrap();
+        assert_eq!(reopened.old_format(), None);
+        expected.config.version = reopened.db().config.version.clone();
+        assert_eq!(reopened.db(), &expected);
+
+        let d = reopened.search("Exemple")[0].entry.id;
+        assert_eq!(reopened.entry_details(d).unwrap().password.as_str(), "mdp-exemple");
+        let e = reopened.db().entry(id).unwrap();
+        assert_eq!(e.get_password(), Some("mdp-nouveau"));
+        assert_eq!(e.get("Code PIN"), Some("4321"));
+        assert_eq!(e.attachments().count(), 1);
+
+        // Les enregistrements suivants fonctionnent normalement.
+        let mut reopened = reopened;
+        reopened.add_group(reopened.root_id(), "Après").unwrap();
+        reopened.save().unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), original_bytes, "la copie de l'original n'est jamais réécrite");
+    }
+
+    #[test]
+    fn conversion_never_overwrites_an_earlier_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = kdbx3_copy(dir.path());
+        let earlier = dir.path().join("ancienne (KDBX 3).kdbx");
+        fs::write(&earlier, b"ancienne copie").unwrap();
+
+        let backup = Vault::open(&path, "test").unwrap().convert_to_kdbx4().unwrap();
+        assert_eq!(backup, dir.path().join("ancienne (KDBX 3) 2.kdbx"));
+        assert_eq!(fs::read(&earlier).unwrap(), b"ancienne copie");
+    }
+
+    #[test]
+    fn converting_a_kdbx4_database_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = create_fast(&dir.path().join("neuve.kdbx"));
+        assert!(matches!(vault.convert_to_kdbx4(), Err(VaultError::NotOldFormat)));
+    }
+
+    /// Le garde-fou de la conversion : un fichier écrit qui ne redonne pas
+    /// exactement la base attendue est refusé.
+    #[test]
+    fn written_file_is_checked_against_expected_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.kdbx");
+        let (vault, _, _) = sample(dir.path());
+        vault.write_to(vault.db(), &path).unwrap();
+        assert!(vault.check_written(&path, vault.db()).is_ok());
+
+        let mut different = vault.db().clone();
+        different.root_mut().name = "Autre".into();
+        assert!(matches!(vault.check_written(&path, &different), Err(VaultError::ConversionCheck)));
     }
 
     #[test]
