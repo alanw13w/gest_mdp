@@ -25,6 +25,9 @@ pub struct EntryEditor {
     pub target: EditTarget,
     /// Copie de travail des champs.
     pub fields: EntryFields,
+    /// Champs au moment de l'ouverture de l'éditeur, pour savoir si
+    /// l'utilisateur a changé quelque chose.
+    original: EntryFields,
     show_password: bool,
     /// Message affiché si la validation échoue.
     error: Option<String>,
@@ -45,6 +48,7 @@ impl EntryEditor {
         Self {
             target: EditTarget::New(group),
             fields: EntryFields::default(),
+            original: EntryFields::default(),
             show_password: false,
             error: None,
             focus_title: true,
@@ -56,6 +60,7 @@ impl EntryEditor {
         Self {
             target: EditTarget::Existing(id),
             fields: EntryFields::from(details),
+            original: EntryFields::from(details),
             show_password: false,
             error: None,
             focus_title: true,
@@ -64,6 +69,13 @@ impl EntryEditor {
 
     pub fn is_new(&self) -> bool {
         matches!(self.target, EditTarget::New(_))
+    }
+
+    /// L'utilisateur a-t-il changé quelque chose depuis l'ouverture ?
+    /// Pour une nouvelle entrée : dès qu'un champ n'est plus vide.
+    /// Taper puis effacer un caractère ne compte pas.
+    pub fn has_changes(&self) -> bool {
+        self.fields != self.original
     }
 
     /// Vérifie les champs et prépare l'écriture.
@@ -255,6 +267,38 @@ mod tests {
         e.apply_generated(Err(GeneratorError::NoCharacterClass));
         assert_eq!(e.fields.password.as_str(), "ancien");
         assert!(e.error.as_deref().unwrap().contains("au moins un type"));
+    }
+
+    #[test]
+    fn fresh_editors_have_no_changes() {
+        assert!(!EntryEditor::new_entry(GroupId::new()).has_changes());
+        assert!(!EntryEditor::edit(EntryId::new(), &details("Banque", "secret")).has_changes());
+    }
+
+    #[test]
+    fn any_typed_field_counts_as_a_change() {
+        let mut e = EntryEditor::new_entry(GroupId::new());
+        e.fields.notes = "à finir".into();
+        assert!(e.has_changes(), "nouvelle entrée : un seul champ rempli suffit");
+
+        let mut e = EntryEditor::edit(EntryId::new(), &details("Banque", "secret"));
+        e.fields.password = Zeroizing::new("nouveau".into());
+        assert!(e.has_changes());
+    }
+
+    #[test]
+    fn typing_then_undoing_is_not_a_change() {
+        let mut e = EntryEditor::edit(EntryId::new(), &details("Banque", "secret"));
+        e.fields.title.push('!');
+        e.fields.title.pop();
+        assert!(!e.has_changes());
+    }
+
+    #[test]
+    fn generated_password_is_a_change() {
+        let mut e = EntryEditor::edit(EntryId::new(), &details("Banque", "ancien"));
+        e.apply_generated(Ok(Zeroizing::new("N0uve@u-mdp".into())));
+        assert!(e.has_changes());
     }
 
     #[test]
