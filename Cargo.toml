@@ -26,6 +26,10 @@ anyhow = "1.0"
 # Définition de nos propres types d'erreur (VaultError)
 thiserror = "2"
 
+# Windows : icône et informations de version intégrées au .exe (build.rs)
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 # Dossiers temporaires pour les tests
 tempfile = "3"
