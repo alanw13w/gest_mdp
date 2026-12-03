@@ -507,6 +507,8 @@ fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opti
                     ui.ctx().set_theme(pref);
                 }
             }
+            ui.separator();
+            widgets::field_label(ui, &crate::app::version_text());
         });
         if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
             action = Some(VaultAction::Lock);

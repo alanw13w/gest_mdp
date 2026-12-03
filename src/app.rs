@@ -24,6 +24,11 @@ use crate::vault::{Deletion, Vault, VaultError};
 
 pub const APP_NAME: &str = "Gest MDP";
 
+/// « Gest MDP 1.0.0 » : version lue dans Cargo.toml à la compilation.
+pub fn version_text() -> String {
+    format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))
+}
+
 /// Clé sous laquelle la liste des bases récentes est sauvegardée par eframe
 /// (fichier %APPDATA%\Gest MDP\data\app.ron).
 const RECENT_KEY: &str = "bases_recentes";
@@ -740,6 +745,11 @@ mod tests {
         assert_eq!(load_theme(&storage), Some(egui::ThemePreference::Light));
         let reloaded: RecentFiles = eframe::get_value(&storage, RECENT_KEY).unwrap();
         assert_eq!(reloaded, recent);
+    }
+
+    #[test]
+    fn version_comes_from_cargo_toml() {
+        assert_eq!(version_text(), "Gest MDP 1.0.0");
     }
 
     #[test]
