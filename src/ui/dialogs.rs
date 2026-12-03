@@ -134,7 +134,10 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> Dia
                 // Espaces insécables : les guillemets restent collés au nom.
                 ui.label(format!("Le fichier d'origine est conservé à côté, sous le nom «\u{a0}{backup_name}\u{a0}»."));
                 ui.add_space(6.0);
-                ui.weak("La base convertie est relue et comparée à l'originale avant de la remplacer : au moindre écart, rien n'est modifié.");
+                ui.weak(
+                    "Avant de remplacer le fichier, la base convertie est relue et comparée à la base ouverte \
+                     (avec vos modifications) : au moindre écart, le fichier n'est pas modifié.",
+                );
                 "Convertir et enregistrer"
             }
         };

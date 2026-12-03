@@ -39,7 +39,7 @@ pub enum VaultError {
     #[error("la base est déjà au format KDBX 4")]
     NotOldFormat,
 
-    #[error("la base convertie relue ne correspond pas à l'originale : rien n'a été modifié")]
+    #[error("la base convertie relue ne correspond pas à la base ouverte : le fichier n'a pas été modifié")]
     ConversionCheck,
 
     #[error("fichier illisible ou corrompu ({0})")]
@@ -201,7 +201,12 @@ impl Vault {
 
         let mut converted = self.db.clone();
         converted.config.version = CURRENT_TARGET_DATABASE_VERSION;
-        self.replace_file(&converted, true)?;
+        if let Err(e) = self.replace_file(&converted, true) {
+            // L'original n'a pas été touché : sa copie ne sert à rien, et la
+            // garder en ajouterait une nouvelle à chaque essai.
+            let _ = fs::remove_file(&backup);
+            return Err(e);
+        }
 
         self.db = converted;
         self.dirty = false;
@@ -1300,6 +1305,27 @@ mod tests {
         let backup = Vault::open(&path, "test").unwrap().convert_to_kdbx4().unwrap();
         assert_eq!(backup, dir.path().join("ancienne (KDBX 3) 2.kdbx"));
         assert_eq!(fs::read(&earlier).unwrap(), b"ancienne copie");
+    }
+
+    #[test]
+    fn failed_conversion_leaves_no_backup_and_original_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = kdbx3_copy(dir.path());
+        let original_bytes = fs::read(&path).unwrap();
+        let mut vault = Vault::open(&path, "test").unwrap();
+        vault.add_group(vault.root_id(), "Modifié").unwrap();
+
+        // Un dossier à la place du fichier temporaire : l'écriture échoue.
+        fs::create_dir(with_suffix(&path, ".tmp")).unwrap();
+        for _ in 0..2 {
+            assert!(vault.convert_to_kdbx4().is_err());
+        }
+
+        assert!(!dir.path().join("ancienne (KDBX 3).kdbx").exists(), "pas de copie inutile");
+        assert!(!dir.path().join("ancienne (KDBX 3) 2.kdbx").exists());
+        assert_eq!(fs::read(&path).unwrap(), original_bytes, "original intact");
+        assert_eq!(vault.old_format().as_deref(), Some("KDBX 3.1"));
+        assert!(vault.is_dirty(), "les modifications attendent toujours");
     }
 
     #[test]
