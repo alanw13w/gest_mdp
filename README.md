@@ -8,6 +8,9 @@ de bureau qui manipule des données chiffrées. Le code est commenté en
 français et découpé pour être lu. **Ne l'utilisez pas pour vos vrais mots de
 passe** : préférez KeePassXC.
 
+Version actuelle : **1.0.0**. Les changements sont listés dans
+[`CHANGELOG.md`](CHANGELOG.md).
+
 ![Vue principale : groupes à gauche, entrées au centre, détail de l'entrée à droite avec le mot de passe affiché](docs/captures/vue-principale.png)
 
 ## Fonctionnalités
@@ -151,7 +154,8 @@ la corbeille.
 
 La logique (validation, recherche, minuteries…) est écrite en fonctions
 pures, hors du code d'interface, pour pouvoir être testée.
-`ETAPES_DEVELOPPEMENT.txt` raconte la construction étape par étape.
+`ETAPES_DEVELOPPEMENT.txt` raconte la construction étape par étape,
+`CHANGELOG.md` résume chaque version.
 
 ## Tests
 

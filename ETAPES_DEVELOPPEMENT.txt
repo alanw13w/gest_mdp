@@ -512,6 +512,29 @@ différents de l'entrée actuelle sont affichés (« Non renseigné »), sinon
 
 
 --------------------------------------------------------------------------------
+VERSION 1.0.0 - Clôture de la v1                                  [TERMINÉE]
+--------------------------------------------------------------------------------
+Les étapes 0 à 13 sont faites : la v1 est complète. Vérifications de
+clôture :
+
+[x] Plus aucune limite qui fasse perdre des données sans prévenir
+    (étape 12)
+[x] cargo test : 148 tests verts ; cargo clippy --all-targets : aucun
+    avertissement (corrigés : état de la vue en Box dans Screen, if
+    fusionné, tests, doc de save())
+[x] Défaut d'affichage corrigé : un nom de groupe long passait sous le
+    bouton « Nouvelle entrée » (raccourci avec « … » maintenant)
+[x] Version 1.0.0 dans Cargo.toml, affichée dans le menu Options
+[x] cargo build --release : exe de 17,2 Mo lancé depuis un dossier vide,
+    base ouverte, menu Options « Gest MDP 1.0.0 »
+[x] CHANGELOG.md, README (version, capture de l'historique)
+[x] Étiquette git v1.0.0
+
+Pour une version suivante, partir des « Extensions possibles » et des
+limites connues du README.
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)
