@@ -12,6 +12,9 @@ passe** : préférez KeePassXC.
 
 - Ouvrir une base `.kdbx` (KDBX 3.1 et 4) ou en créer une nouvelle (KDBX 4,
   Argon2id)
+- Conversion des bases KDBX 3 en KDBX 4 à l'enregistrement, après
+  confirmation : l'original est gardé à côté (`base (KDBX 3).kdbx`) et la
+  base convertie est relue et comparée à l'originale avant de la remplacer
 - Liste des 5 dernières bases ouvertes, la dernière étant présélectionnée
 - Arborescence des groupes, liste des entrées, détail d'une entrée
 - Recherche dans toutes les entrées (titre, utilisateur, URL)
@@ -52,8 +55,9 @@ compilées une fois, puis réutilisées.
 Deux bases de test sont fournies dans `tests/donnees/` (mot de passe
 maître : `test`), décrites dans `tests/donnees/LISEZMOI.txt` :
 
-- `keepassxc.kdbx` : créée par KeePassXC, au format KDBX 3.1. On peut la
-  modifier, mais **pas l'enregistrer** (voir les limites).
+- `keepassxc.kdbx` : créée par KeePassXC, au format KDBX 3.1. L'enregistrer
+  la convertit en KDBX 4 : faites-le sur une **copie**, pour garder la base
+  de test au format KDBX 3.
 - `keepassxc4.kdbx` : KDBX 4, avec un champ personnalisé, un historique et
   une pièce jointe.
 
@@ -131,8 +135,10 @@ cargo test -- --ignored --nocapture modify_keepassxc4
 
 ## Limites connues
 
-- **KDBX 3** : ces bases s'ouvrent et se modifient, mais ne peuvent pas être
-  enregistrées (la bibliothèque n'écrit que du KDBX 4).
+- **KDBX 3** : la bibliothèque n'écrit que du KDBX 4. Une base KDBX 3 est
+  donc convertie au premier enregistrement ; KeePass avant 2.35 et KeePassXC
+  avant 2.3 ne savent pas lire le résultat (l'original reste disponible).
+  Les réglages de chiffrement sont gardés (AES-KDF, pas Argon2).
 - Une modification tapée dans l'éditeur d'entrée mais pas encore validée
   est perdue si l'on ferme la fenêtre.
 - Avec des modifications non enregistrées, le verrouillage automatique pose

@@ -400,6 +400,35 @@ Pièges rencontrés :
 Vérifié à l'écran dans les deux thèmes ; 115 tests.
 
 
+ÉTAPE 11 - Bases KDBX 3 : conversion en KDBX 4                    [TERMINÉE]
+--------------------------------------------------------------------------------
+Pourquoi : une base KDBX 3 s'ouvrait et se modifiait, mais l'enregistrement
+échouait (la bibliothèque n'écrit que du KDBX 4) : les modifications
+restaient bloquées. Choix retenu : convertir, à condition de ne rien abîmer
+ni perdre.
+
+[x] Vault::old_format() : « KDBX 3.1 » si la base doit être convertie
+[x] Vault::convert_to_kdbx4(), avec trois garde-fous :
+    1. copie de l'original en « base (KDBX 3).kdbx » (jamais écrasée :
+       « base (KDBX 3) 2.kdbx » si elle existe), vérifiée octet par octet
+    2. base convertie écrite dans .tmp, RELUE avec le mot de passe et
+       comparée à la base en mémoire (Database implémente PartialEq :
+       entrées, mots de passe, historique, pièces jointes, métadonnées)
+    3. au moindre écart : arrêt, l'original n'a pas été touché
+[x] save() refuse toujours le KDBX 3 (NeedsConversion) : pas de conversion
+    sans confirmation
+[x] Bandeau « Base au format KDBX 3.1 » + bouton « Convertir maintenant… »
+[x] Enregistrer / Ctrl+S sur une base KDBX 3 -> dialogue de confirmation
+    (format, compatibilité KeePass 2.35+ / KeePassXC 2.3+, nom de la copie)
+[x] Tests : rien de perdu après conversion (comparaison complète + mots de
+    passe, champ protégé, pièce jointe), original identique et lisible,
+    copie existante jamais écrasée, KDBX 4 refusé, vérification qui détecte
+    un écart, interception d'Enregistrer
+
+Les réglages de chiffrement sont gardés (AES-KDF, Salsa20 : valides en
+KDBX 4). 123 tests.
+
+
 --------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
@@ -408,8 +437,6 @@ EXTENSIONS POSSIBLES (si l'envie vient)
 - Pièces jointes : voir / exporter / ajouter
 - Historique des versions d'une entrée
 - Champs personnalisés (ajout / édition)
-- Bases KDBX3 : ouverture OK, mais l'enregistrement se fait en KDBX4 ->
-  prévenir l'utilisateur
 
 
 --------------------------------------------------------------------------------
