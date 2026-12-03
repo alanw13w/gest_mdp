@@ -42,6 +42,10 @@ pub struct VaultViewState {
     generator: GeneratorOptions,
     /// Fenêtre d'aide « Raccourcis clavier » ouverte ?
     show_shortcuts: bool,
+    /// Ancienne version dépliée dans l'historique (rang, la plus récente = 0).
+    history_version: Option<usize>,
+    /// Mot de passe de cette ancienne version affiché en clair ?
+    history_password: bool,
 }
 
 /// Raccourcis clavier de la vue principale.
@@ -87,6 +91,7 @@ impl VaultViewState {
             self.selected_group = Some(group);
             self.selected_entry = None;
             self.show_password = false;
+            self.close_history_version();
         }
     }
 
@@ -95,7 +100,21 @@ impl VaultViewState {
         if self.selected_entry != Some(entry) {
             self.selected_entry = Some(entry);
             self.show_password = false;
+            self.close_history_version();
         }
+    }
+
+    /// Déplie une ancienne version (ou la replie si elle l'était déjà).
+    /// Son mot de passe est toujours masqué au départ.
+    pub fn toggle_history_version(&mut self, rank: usize) {
+        self.history_version = if self.history_version == Some(rank) { None } else { Some(rank) };
+        self.history_password = false;
+    }
+
+    /// Replie l'ancienne version dépliée et re-masque son mot de passe.
+    fn close_history_version(&mut self) {
+        self.history_version = None;
+        self.history_password = false;
     }
 
     #[cfg(test)]
@@ -197,6 +216,8 @@ impl VaultViewState {
     pub fn entry_saved(&mut self, id: EntryId) {
         self.editor = None;
         self.select_entry(id);
+        // L'historique a pris une version de plus : les rangs ont changé.
+        self.close_history_version();
     }
 
     /// Une entrée vient d'être supprimée (ou mise à la corbeille).
@@ -766,6 +787,100 @@ fn entry_details(
         ui.add_space(8.0);
         ui.label(RichText::new(format!("Modifiée le {}", format_local(modified))).size(13.0).color(p.muted));
     }
+
+    if let Some(a) = history(ui, state, vault, id, d) {
+        action = Some(a);
+    }
+    action
+}
+
+/// Volet « Historique » : anciennes versions de l'entrée, la plus récente
+/// en premier, repliées ; une seule dépliée à la fois.
+fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: EntryId, d: &EntryDetails) -> Option<VaultAction> {
+    let versions = vault.entry_history(id);
+    if versions.is_empty() {
+        return None;
+    }
+    let p = theme::palette(ui);
+    let current = EntryFields::from(d);
+    let mut action = None;
+
+    ui.add_space(14.0);
+    let count = versions.len();
+    let heading = format!("Historique · {count} version{}", if count > 1 { "s" } else { "" });
+    egui::CollapsingHeader::new(RichText::new(heading).family(theme::bold_family()).size(13.5))
+        .id_salt("historique")
+        .show(ui, |ui| {
+            for (rank, version) in versions.iter().enumerate() {
+                let open = state.history_version == Some(rank);
+                egui::Frame::new()
+                    .fill(if open { p.surface } else { p.base })
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let differences = version.fields.differences(&current);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                let date = version.modified.map_or("Date inconnue".to_owned(), format_local);
+                                ui.label(date);
+                                ui.label(RichText::new(differences_text(&differences)).size(13.0).color(p.muted));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let label = if open { "Masquer" } else { "Voir" };
+                                if widgets::text_action(ui, label, "Afficher ou masquer cette version").clicked() {
+                                    state.toggle_history_version(rank);
+                                }
+                            });
+                        });
+                        if open && let Some(a) = history_version(ui, state, &version.fields, &differences) {
+                            action = Some(a);
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+        });
+    action
+}
+
+/// Champs d'une ancienne version dépliée (mot de passe masqué par défaut).
+/// Site et notes : montrés s'ils sont remplis, ou s'ils diffèrent de
+/// l'entrée actuelle (« Non renseigné » explique alors la différence).
+fn history_version(ui: &mut egui::Ui, state: &mut VaultViewState, f: &EntryFields, differences: &[&str]) -> Option<VaultAction> {
+    let p = theme::palette(ui);
+    let mut action = None;
+    ui.add_space(6.0);
+    ui.separator();
+
+    let text = |ui: &mut egui::Ui, value: &str| {
+        if value.is_empty() {
+            ui.label(RichText::new("Non renseigné").color(p.muted));
+        } else {
+            ui.add(egui::Label::new(value).wrap());
+        }
+    };
+    field(ui, "Titre", |_| {}, |ui| text(ui, &f.title));
+    field(ui, "Utilisateur", |_| {}, |ui| text(ui, &f.username));
+
+    let revealed = state.history_password;
+    field(ui, "Mot de passe", |ui| {
+        if widgets::text_action(ui, "Copier", "Copier cet ancien mot de passe").clicked() {
+            action = Some(VaultAction::CopyToClipboard(f.password.clone()));
+        }
+        let toggle = if state.history_password { "Masquer" } else { "Afficher" };
+        if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+            state.history_password = !state.history_password;
+        }
+    }, |ui| widgets::password_value(ui, &f.password, revealed));
+
+    if !f.url.is_empty() || differences.contains(&"site") {
+        // Jamais cliquable ici : une ancienne adresse n'a pas à être ouverte.
+        field(ui, "Site", |_| {}, |ui| text(ui, &f.url));
+    }
+    if !f.notes.is_empty() || differences.contains(&"notes") {
+        field(ui, "Notes", |_| {}, |ui| text(ui, &f.notes));
+    }
     action
 }
 
@@ -974,6 +1089,45 @@ mod tests {
         };
         assert_eq!(message, "le titre est obligatoire (entrée en cours de modification).");
         assert!(state.is_editing(), "l'éditeur reste ouvert");
+    }
+
+    #[test]
+    fn one_history_version_open_at_a_time_with_password_hidden() {
+        let mut state = VaultViewState::default();
+        state.select_entry(EntryId::new());
+
+        state.toggle_history_version(1);
+        assert_eq!(state.history_version, Some(1));
+        state.history_password = true;
+
+        state.toggle_history_version(0);
+        assert_eq!(state.history_version, Some(0), "une seule version dépliée");
+        assert!(!state.history_password, "mot de passe re-masqué");
+
+        state.toggle_history_version(0);
+        assert_eq!(state.history_version, None, "second clic : repliée");
+    }
+
+    #[test]
+    fn history_version_is_closed_when_the_entry_changes() {
+        let mut state = VaultViewState::default();
+        let id = EntryId::new();
+        state.select_entry(id);
+
+        state.toggle_history_version(0);
+        state.history_password = true;
+        state.select_entry(EntryId::new());
+        assert_eq!(state.history_version, None, "autre entrée");
+        assert!(!state.history_password);
+
+        state.toggle_history_version(0);
+        state.select_group(GroupId::new());
+        assert_eq!(state.history_version, None, "autre groupe");
+
+        state.select_entry(id);
+        state.toggle_history_version(2);
+        state.entry_saved(id);
+        assert_eq!(state.history_version, None, "entrée modifiée : les rangs ont changé");
     }
 
     #[test]
