@@ -769,6 +769,22 @@ fn entry_details(
     action
 }
 
+/// Résumé d'une ancienne version par rapport à l'entrée actuelle :
+/// « Mot de passe différent », « Titre et notes différents »…
+pub fn differences_text(differences: &[&str]) -> String {
+    let (last, first) = match differences {
+        [] => return "Identique à l'entrée actuelle".to_owned(),
+        [only] => return capitalize(&format!("{only} différent")),
+        [first @ .., last] => (last, first),
+    };
+    capitalize(&format!("{} et {last} différents", first.join(", ")))
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// Un champ de la carte : libellé discret et boutons à droite, valeur dessous.
 fn field(ui: &mut egui::Ui, label: &str, buttons: impl FnOnce(&mut egui::Ui), value: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
@@ -814,6 +830,17 @@ mod tests {
         ] {
             assert!(!is_web_link(refused), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn differences_are_summarized_in_french() {
+        assert_eq!(differences_text(&[]), "Identique à l'entrée actuelle");
+        assert_eq!(differences_text(&["mot de passe"]), "Mot de passe différent");
+        assert_eq!(differences_text(&["titre", "notes"]), "Titre et notes différents");
+        assert_eq!(
+            differences_text(&["titre", "utilisateur", "mot de passe"]),
+            "Titre, utilisateur et mot de passe différents"
+        );
     }
 
     #[test]

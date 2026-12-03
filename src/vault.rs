@@ -504,6 +504,20 @@ impl EntryFields {
     }
 }
 
+impl EntryFields {
+    /// Noms (en français) des champs qui diffèrent entre `self` et `other`,
+    /// dans l'ordre de l'affichage. Vide si tout est identique.
+    pub fn differences(&self, other: &EntryFields) -> Vec<&'static str> {
+        let names = ["titre", "utilisateur", "mot de passe", "site", "notes"];
+        names
+            .into_iter()
+            .zip(self.pairs().into_iter().zip(other.pairs()))
+            .filter(|(_, ((_, a), (_, b)))| a != b)
+            .map(|(name, _)| name)
+            .collect()
+    }
+}
+
 impl From<&EntryDetails> for EntryFields {
     fn from(d: &EntryDetails) -> Self {
         Self {
@@ -1132,6 +1146,24 @@ ligne 2");
         assert_eq!(passwords(&history), ["mdp-exemple", "mdp-exemple", "ancien-mdp"]);
         assert!(history.windows(2).all(|w| w[0].modified >= w[1].modified));
         assert!(history[0].modified > history[1].modified, "c'est bien la nouvelle en tête");
+    }
+
+    #[test]
+    fn differences_name_the_changed_fields_in_display_order() {
+        let a = fields("Banque", "bob", "1234");
+        assert!(a.differences(&a.clone()).is_empty());
+
+        let mut b = a.clone();
+        b.notes = "nouvelle note".into();
+        b.password = Zeroizing::new("5678".into());
+        assert_eq!(a.differences(&b), ["mot de passe", "notes"]);
+        assert_eq!(b.differences(&a), ["mot de passe", "notes"], "symétrique");
+
+        let mut c = a.clone();
+        c.title = "Banque ".into(); // un espace suffit
+        c.url = "https://banque.ch".into();
+        c.username = "alice".into();
+        assert_eq!(a.differences(&c), ["titre", "utilisateur", "site"]);
     }
 
     #[test]
