@@ -27,7 +27,8 @@ passe** : préférez KeePassXC.
 - Copie de l'utilisateur / du mot de passe ; presse-papiers effacé après 20 s
 - Verrouillage automatique après 5 minutes d'inactivité
 - `*` dans le titre et question avant de fermer s'il reste des
-  modifications non enregistrées
+  modifications non enregistrées, y compris une entrée en cours
+  d'édition pas encore validée
 - Thème clair / sombre (ou celui du système), raccourcis clavier
 - Interface « coffre-fort » : ardoise et laiton, police Atkinson
   Hyperlegible (aucun caractère confondable), mot de passe affiché avec
@@ -171,8 +172,6 @@ cargo test -- --ignored --nocapture modify_keepassxc4
   donc convertie au premier enregistrement ; KeePass avant 2.35 et KeePassXC
   avant 2.3 ne savent pas lire le résultat (l'original reste disponible).
   Les réglages de chiffrement sont gardés (AES-KDF, pas Argon2).
-- Une modification tapée dans l'éditeur d'entrée mais pas encore validée
-  est perdue si l'on ferme la fenêtre.
 - Avec des modifications non enregistrées, le verrouillage automatique pose
   la question « Enregistrer ? » au lieu de verrouiller : la base reste
   ouverte tant qu'on n'a pas répondu.

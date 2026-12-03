@@ -432,26 +432,31 @@ KDBX 4). 124 tests.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 12 - Ne plus perdre la saisie en cours dans l'éditeur        [EN COURS]
+ÉTAPE 12 - Ne plus perdre la saisie en cours dans l'éditeur        [TERMINÉE]
 --------------------------------------------------------------------------------
 Pourquoi : dernière limite qui fait perdre des données. Une modification
 tapée dans l'éditeur d'entrée mais pas encore validée n'est pas comptée
 comme « non enregistrée » : fermer la fenêtre (ou le verrouillage
 automatique) la jette sans rien demander.
 
-[ ] EntryEditor garde les champs de départ : has_changes() dit si la
+[x] EntryEditor garde les champs de départ : has_changes() dit si la
     copie de travail diffère (nouvelle entrée : dès qu'un champ est rempli)
     + tests
-[ ] La saisie en cours compte comme modification non enregistrée : la
+[x] La saisie en cours compte comme modification non enregistrée : la
     fermeture de la fenêtre et le verrouillage automatique posent la
     question « Enregistrer ? » (éditeur ouvert sans changement : rien)
-[ ] Question adaptée : elle dit qu'une entrée est en cours de modification
+[x] Question adaptée : elle dit qu'une entrée est en cours de modification
     (texte choisi par une fonction pure, testée)
-[ ] « Enregistrer » valide d'abord l'entrée (mêmes règles que Valider :
+[x] « Enregistrer » valide d'abord l'entrée (mêmes règles que Valider :
     titre obligatoire pour une nouvelle entrée), puis enregistre la base.
     Si la validation ou l'enregistrement échoue : on reste, l'erreur
     s'affiche dans la question. « Ne pas enregistrer » jette tout.
-[ ] README : retirer la limite connue
+[x] README : retirer la limite connue
+
+Logique testée hors egui : has_changes() (4 tests), question() (2),
+has_pending_entry() / submit_pending_entry() (3), save_all() dans app.rs
+sur une copie de test.kdbx (3 : entrée écrite dans le fichier, entrée
+sans titre refusée sans rien écrire, base seule). 138 tests.
 
 Critère de fin : je tape un nouveau mot de passe sans valider, je ferme la
 fenêtre : la question est posée, « Enregistrer » écrit l'entrée et la
