@@ -144,6 +144,24 @@ impl VaultViewState {
         self.dialog_ui = dialogs::DialogUi::default();
     }
 
+    /// Ouvre la confirmation de conversion en KDBX 4 (base KDBX 3 seulement).
+    fn ask_conversion(&mut self, vault: &Vault) {
+        let Some(format) = vault.old_format() else { return };
+        let backup = vault.conversion_backup_path();
+        let backup_name = backup.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.open_dialog(Dialog::ConvertToKdbx4 { format, backup_name });
+    }
+
+    /// Une base KDBX 3 ne s'enregistre pas telle quelle : « Enregistrer »
+    /// (bouton ou Ctrl+S) demande d'abord la confirmation de la conversion.
+    fn intercept_save(&mut self, action: Option<VaultAction>, vault: &Vault) -> Option<VaultAction> {
+        if matches!(action, Some(VaultAction::Save)) && vault.old_format().is_some() {
+            self.ask_conversion(vault);
+            return None;
+        }
+        action
+    }
+
     // --- Appelées par app.rs après l'exécution d'une action ---------------
 
     /// Une entrée vient d'être créée ou modifiée : on ferme l'éditeur et on
@@ -201,6 +219,8 @@ pub enum VaultAction {
     RenameGroup { id: GroupId, name: String },
     DeleteGroup(GroupId),
     EmptyRecycleBin,
+    /// Convertir une base KDBX 3 en KDBX 4 et l'enregistrer (confirmé).
+    ConvertToKdbx4,
 }
 
 /// Texte affiché à la place d'un mot de passe masqué. Longueur fixe :
@@ -243,6 +263,25 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
                 });
             });
         });
+
+    // --- Bandeau : base KDBX 3, convertie en KDBX 4 au premier enregistrement
+    if let Some(format) = vault.old_format() {
+        egui::Panel::top("ancien_format")
+            .frame(egui::Frame::new().fill(p.accent_soft).inner_margin(egui::Margin::symmetric(16, 8)))
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!editing, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Base au format {format}")).family(theme::bold_family()));
+                        ui.label("— Gest MDP l'enregistrera au format KDBX 4 et gardera une copie de l'original.");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Convertir maintenant…").clicked() {
+                                state.ask_conversion(vault);
+                            }
+                        });
+                    });
+                });
+            });
+    }
 
     // --- Barre latérale : les groupes ---------------------------------------
     egui::Panel::left("groupes")
@@ -307,6 +346,8 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
         .show(ui, |ui| {
             ui.add_enabled_ui(!editing, |ui| entry_list(ui, state, &ctx));
         });
+
+    action = state.intercept_save(action, vault);
 
     if let Some(dialog) = &mut state.dialog {
         match dialogs::show(ui, dialog, &mut state.dialog_ui) {
@@ -709,6 +750,34 @@ fn format_local(utc: NaiveDateTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture(name: &str) -> Vault {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees").join(name);
+        Vault::open(&path, "test").unwrap()
+    }
+
+    #[test]
+    fn saving_a_kdbx3_database_asks_for_conversion_first() {
+        let vault = fixture("keepassxc.kdbx");
+        let mut state = VaultViewState::default();
+
+        assert!(state.intercept_save(Some(VaultAction::Save), &vault).is_none());
+        let Some(Dialog::ConvertToKdbx4 { format, backup_name }) = &state.dialog else {
+            panic!("la confirmation de conversion doit être ouverte");
+        };
+        assert_eq!(format, "KDBX 3.1");
+        assert_eq!(backup_name, "keepassxc (KDBX 3).kdbx");
+        assert!(!state.shortcuts_enabled(), "Ctrl+S ne relance rien pendant la question");
+    }
+
+    #[test]
+    fn saving_a_kdbx4_database_is_not_intercepted() {
+        let vault = fixture("keepassxc4.kdbx");
+        let mut state = VaultViewState::default();
+        assert!(matches!(state.intercept_save(Some(VaultAction::Save), &vault), Some(VaultAction::Save)));
+        assert!(matches!(state.intercept_save(Some(VaultAction::Lock), &fixture("keepassxc.kdbx")), Some(VaultAction::Lock)));
+        assert!(state.dialog.is_none());
+    }
 
     #[test]
     fn root_is_the_default_group() {

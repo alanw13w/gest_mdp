@@ -192,7 +192,7 @@ impl Vault {
             return Err(VaultError::NotOldFormat);
         }
 
-        let backup = free_backup_path(&self.path);
+        let backup = self.conversion_backup_path();
         fs::copy(&self.path, &backup)?;
         if fs::read(&backup)? != fs::read(&self.path)? {
             let _ = fs::remove_file(&backup);
@@ -206,6 +206,11 @@ impl Vault {
         self.db = converted;
         self.dirty = false;
         Ok(backup)
+    }
+
+    /// Chemin où `convert_to_kdbx4` copiera l'original (pour l'annoncer).
+    pub fn conversion_backup_path(&self) -> PathBuf {
+        free_backup_path(&self.path)
     }
 
     /// Écrit `db` à la place du fichier, sans jamais laisser le fichier

@@ -296,6 +296,18 @@ impl GestMdpApp {
                     self.notify(message);
                 }
             }
+            VaultAction::ConvertToKdbx4 => {
+                if let Some(vault) = &mut self.vault {
+                    let message = match vault.convert_to_kdbx4() {
+                        Ok(backup) => format!(
+                            "Base convertie en KDBX 4 et enregistrée. Original conservé : « {} ».",
+                            backup.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                        Err(e) => format!("Conversion annulée : {e}."),
+                    };
+                    self.notify(message);
+                }
+            }
             VaultAction::Lock => {
                 if self.has_unsaved_changes() {
                     self.exit_prompt = Some(PendingExit::Lock);
@@ -378,7 +390,7 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
             let count = vault.empty_recycle_bin();
             format!("Corbeille vidée ({count} élément(s) effacé(s)).")
         }
-        VaultAction::Save | VaultAction::Lock | VaultAction::CopyToClipboard(_) => {
+        VaultAction::Save | VaultAction::ConvertToKdbx4 | VaultAction::Lock | VaultAction::CopyToClipboard(_) => {
             unreachable!("traitées par handle_vault")
         }
     })

@@ -15,6 +15,9 @@ pub enum Dialog {
     DeleteEntry { id: EntryId, title: String, permanent: bool },
     DeleteGroup { id: GroupId, name: String, permanent: bool },
     EmptyRecycleBin,
+    /// Base KDBX 3 : la convertir en KDBX 4 pour pouvoir l'enregistrer.
+    /// `format` : « KDBX 3.1 » ; `backup_name` : nom de la copie de l'original.
+    ConvertToKdbx4 { format: String, backup_name: String },
 }
 
 /// Résultat d'une image du dialogue.
@@ -37,6 +40,7 @@ impl Dialog {
             Dialog::DeleteEntry { id, .. } => VaultAction::DeleteEntry(*id),
             Dialog::DeleteGroup { id, .. } => VaultAction::DeleteGroup(*id),
             Dialog::EmptyRecycleBin => VaultAction::EmptyRecycleBin,
+            Dialog::ConvertToKdbx4 { .. } => VaultAction::ConvertToKdbx4,
         })
     }
 
@@ -47,6 +51,7 @@ impl Dialog {
             Dialog::DeleteEntry { .. } => "Supprimer l'entrée",
             Dialog::DeleteGroup { .. } => "Supprimer le groupe",
             Dialog::EmptyRecycleBin => "Vider la corbeille",
+            Dialog::ConvertToKdbx4 { .. } => "Convertir en KDBX 4",
         }
     }
 }
@@ -118,6 +123,18 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> Dia
                 ui.label("Effacer définitivement tout le contenu de la corbeille ?");
                 ui.colored_label(ui.visuals().warn_fg_color, "Cette action est irréversible.");
                 "Vider"
+            }
+            Dialog::ConvertToKdbx4 { format, backup_name } => {
+                ui.label(format!(
+                    "Cette base est au format {format}, que Gest MDP ne sait pas enregistrer. \
+                     Elle va être convertie au format KDBX 4, lu par KeePass 2.35 et plus, \
+                     KeePassXC 2.3 et plus, KeePassDX et Strongbox."
+                ));
+                ui.add_space(6.0);
+                ui.label(format!("Le fichier d'origine est conservé à côté, sous le nom « {backup_name} »."));
+                ui.add_space(6.0);
+                ui.weak("La base convertie est relue et comparée à l'originale avant de la remplacer : au moindre écart, rien n'est modifié.");
+                "Convertir et enregistrer"
             }
         };
 
@@ -211,5 +228,11 @@ mod tests {
         let d = Dialog::DeleteGroup { id: g, name: "x".into(), permanent: true };
         assert!(matches!(d.confirm(), Ok(VaultAction::DeleteGroup(i)) if i == g));
         assert!(matches!(Dialog::EmptyRecycleBin.confirm(), Ok(VaultAction::EmptyRecycleBin)));
+    }
+
+    #[test]
+    fn confirming_conversion_gives_convert_action() {
+        let d = Dialog::ConvertToKdbx4 { format: "KDBX 3.1".into(), backup_name: "x (KDBX 3).kdbx".into() };
+        assert!(matches!(d.confirm(), Ok(VaultAction::ConvertToKdbx4)));
     }
 }
