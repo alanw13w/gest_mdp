@@ -324,6 +324,14 @@ pub struct EntryDetails {
     pub modified: Option<NaiveDateTime>,
 }
 
+/// Une ancienne version d'une entrée (historique KeePass).
+/// Pas de `Debug` : il révélerait le mot de passe.
+pub struct HistoryVersion {
+    pub fields: EntryFields,
+    /// Date à laquelle cette version a été enregistrée, en UTC.
+    pub modified: Option<NaiveDateTime>,
+}
+
 impl Vault {
     pub fn root_id(&self) -> GroupId {
         self.db.root().id()
@@ -373,6 +381,40 @@ impl Vault {
             notes: text(fields::NOTES),
             modified: e.times.last_modification,
         })
+    }
+
+    /// Anciennes versions d'une entrée, de la plus récente à la plus
+    /// ancienne. Vide si l'entrée n'existe pas ou n'a pas d'historique.
+    ///
+    /// Triées par date : on ne se fie pas à l'ordre de la liste. Les
+    /// fichiers KeePass la rangent de la plus ancienne à la plus récente,
+    /// mais la bibliothèque insère en tête la version qu'elle archive.
+    /// À date égale (deux modifications dans la même seconde), le tri
+    /// stable garde l'ordre de la bibliothèque : la plus récente en tête.
+    pub fn entry_history(&self, id: EntryId) -> Vec<HistoryVersion> {
+        let Some(entry) = self.db.entry(id) else {
+            return Vec::new();
+        };
+        let count = entry.history.as_ref().map_or(0, |h| h.get_entries().len());
+        let mut versions: Vec<HistoryVersion> = (0..count)
+            .filter_map(|i| entry.historical(i))
+            .map(|v| {
+                let text = |field: &str| v.get(field).unwrap_or_default().to_owned();
+                HistoryVersion {
+                    fields: EntryFields {
+                        title: text(fields::TITLE),
+                        username: text(fields::USERNAME),
+                        password: Zeroizing::new(text(fields::PASSWORD)),
+                        url: text(fields::URL),
+                        notes: text(fields::NOTES),
+                    },
+                    modified: v.times.last_modification,
+                }
+            })
+            .collect();
+        // `Reverse` : du plus récent au plus ancien ; `None` (date absente) à la fin.
+        versions.sort_by_key(|v| std::cmp::Reverse(v.modified));
+        versions
     }
 
     /// Recherche dans TOUS les groupes. Chaque mot de `query` doit
@@ -1037,6 +1079,66 @@ mod tests {
         let old = &entry.history.as_ref().unwrap().get_entries()[0];
         assert_eq!(old.get_password(), Some("m0t-de-passe"));
         assert!(entry.fields[fields::PASSWORD].is_protected());
+    }
+
+    fn passwords(history: &[HistoryVersion]) -> Vec<&str> {
+        history.iter().map(|v| v.fields.password.as_str()).collect()
+    }
+
+    #[test]
+    fn history_lists_previous_versions_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut vault, _, mail_id) = sample(dir.path());
+        assert!(vault.entry_history(mail_id).is_empty());
+
+        for password in ["deuxième", "troisième"] {
+            let mut f = EntryFields::from(&vault.entry_details(mail_id).unwrap());
+            f.password = Zeroizing::new(password.into());
+            vault.update_entry(mail_id, &f).unwrap();
+        }
+
+        let history = vault.entry_history(mail_id);
+        assert_eq!(passwords(&history), ["deuxième", "m0t-de-passe"]);
+        let oldest = &history[1].fields;
+        assert_eq!(oldest.title, "mail");
+        assert_eq!(oldest.username, "alice@exemple.ch");
+        assert_eq!(oldest.url, "https://mail.exemple.ch");
+        assert_eq!(oldest.notes, "ligne 1
+ligne 2");
+    }
+
+    #[test]
+    fn history_is_sorted_by_date_whatever_the_stored_order() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/keepassxc4.kdbx");
+        let mut vault = Vault::open(&path, "test").unwrap();
+        let id = vault.search("Exemple")[0].entry.id;
+        let stored = |vault: &Vault| -> Vec<String> {
+            let entry = vault.db().entry(id).unwrap();
+            entry.history.as_ref().unwrap().get_entries().iter().map(|e| e.get_password().unwrap().to_owned()).collect()
+        };
+
+        // Le fichier de KeePassXC range de la plus ancienne à la plus récente…
+        assert_eq!(stored(&vault), ["ancien-mdp", "mdp-exemple"]);
+        assert_eq!(passwords(&vault.entry_history(id)), ["mdp-exemple", "ancien-mdp"]);
+
+        // … mais la bibliothèque archive la version actuelle EN TÊTE.
+        let mut f = EntryFields::from(&vault.entry_details(id).unwrap());
+        f.password = Zeroizing::new("tout-neuf".into());
+        vault.update_entry(id, &f).unwrap();
+        assert_eq!(stored(&vault), ["mdp-exemple", "ancien-mdp", "mdp-exemple"]);
+
+        // Triées par date : la version qu'on vient d'archiver est la première.
+        let history = vault.entry_history(id);
+        assert_eq!(passwords(&history), ["mdp-exemple", "mdp-exemple", "ancien-mdp"]);
+        assert!(history.windows(2).all(|w| w[0].modified >= w[1].modified));
+        assert!(history[0].modified > history[1].modified, "c'est bien la nouvelle en tête");
+    }
+
+    #[test]
+    fn unknown_entry_has_no_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _, _) = sample(dir.path());
+        assert!(vault.entry_history(EntryId::new()).is_empty());
     }
 
     #[test]
