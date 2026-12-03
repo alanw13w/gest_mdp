@@ -2,3 +2,5 @@
 *.kdbx
 # Exception : bases de test (mots de passe factices, voir tests/donnees/LISEZMOI.txt)
 !tests/donnees/*.kdbx
+# Copies automatiques faites avant chaque enregistrement
+*.kdbx.bak

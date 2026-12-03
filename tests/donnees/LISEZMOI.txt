@@ -30,3 +30,12 @@ keepassxc4.kdbx
        <CustomData> et une <Entry> dans <History>
     3. keepassxc-cli import -p x.xml keepassxc4.kdbx        (mot de passe : test)
     4. keepassxc-cli attachment-import keepassxc4.kdbx Internet/Exemple note.txt note.txt
+
+test.kdbx
+  Base créée avec Gest MDP (« Créer une nouvelle base »), donc avec ses
+  réglages : KDBX 4.1, Argon2id (64 Mio, 10 passes, 2 fils). Utile pour
+  essayer l'application sur une base « maison » ; aucun test automatique
+  ne l'utilise (Argon2 à 64 Mio rendrait les tests lents).
+  Mot de passe maître : Pa$$w0rd
+  Contenu : groupe racine "test" > entrée "adobe"
+            (utilisateur alice@exemple.ch, mot de passe 1234), sans historique
