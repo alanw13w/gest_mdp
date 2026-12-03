@@ -27,6 +27,12 @@ pub const APP_NAME: &str = "Gest MDP";
 /// Clé sous laquelle la liste des bases récentes est sauvegardée par eframe
 /// (fichier %APPDATA%\Gest MDP\data\app.ron).
 const RECENT_KEY: &str = "bases_recentes";
+/// Clé du thème choisi (système / clair / sombre). Il était rangé dans la
+/// mémoire d'egui, qu'on n'enregistre plus : on le garde à part.
+const THEME_KEY: &str = "theme";
+/// Clé sous laquelle eframe range la mémoire d'egui (constante privée
+/// d'eframe, recopiée ici pour pouvoir l'effacer).
+const EGUI_MEMORY_KEY: &str = "egui";
 
 /// Écran affiché.
 pub enum Screen {
@@ -37,6 +43,9 @@ pub enum Screen {
 }
 
 pub struct GestMdpApp {
+    /// Contexte egui, gardé pour lire le thème au moment d'enregistrer les
+    /// réglages (`save` ne le reçoit pas).
+    ctx: egui::Context,
     screen: Screen,
     /// Base actuellement ouverte (None tant que verrouillé).
     vault: Option<Vault>,
@@ -71,8 +80,12 @@ impl GestMdpApp {
             .storage
             .and_then(|storage| eframe::get_value(storage, RECENT_KEY))
             .unwrap_or_default();
+        if let Some(theme) = cc.storage.and_then(load_theme) {
+            cc.egui_ctx.set_theme(theme);
+        }
 
         Self {
+            ctx: cc.egui_ctx.clone(),
             screen: Screen::Locked(locked_form(&recent)),
             vault: None,
             recent,
@@ -490,16 +503,39 @@ impl eframe::App for GestMdpApp {
     }
 
     /// Appelé par eframe à la fermeture (et toutes les 30 s) : on y
-    /// sauvegarde la liste des bases récentes. Jamais de mot de passe ici.
+    /// sauvegarde la liste des bases récentes et le thème. Jamais de mot de
+    /// passe ici.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, RECENT_KEY, &self.recent);
+        let theme = self.ctx.options(|o| o.theme_preference);
+        store_settings(storage, &self.recent, theme);
     }
+
+    /// La mémoire d'egui n'est PAS enregistrée sur disque : elle contient la
+    /// position du curseur de chaque champ de saisie, donc la longueur des
+    /// mots de passe tapés (dont le mot de passe maître).
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+}
+
+/// Écrit les réglages dans le stockage d'eframe (app.ron) et y efface la
+/// mémoire d'egui qu'une version précédente avait pu enregistrer.
+fn store_settings(storage: &mut dyn eframe::Storage, recent: &RecentFiles, theme: egui::ThemePreference) {
+    eframe::set_value(storage, RECENT_KEY, recent);
+    eframe::set_value(storage, THEME_KEY, &theme);
+    storage.remove_string(EGUI_MEMORY_KEY);
+}
+
+/// Thème choisi lors d'un lancement précédent, s'il y en a un.
+fn load_theme(storage: &dyn eframe::Storage) -> Option<egui::ThemePreference> {
+    eframe::get_value(storage, THEME_KEY)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use eframe::Storage as _;
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -539,6 +575,41 @@ mod tests {
         let opening = Opening::start(fixture(), Zeroizing::new("faux".into()), false, || {});
         let message = wait(&opening).err().expect("doit échouer");
         assert!(message.contains("mot de passe incorrect"), "{message}");
+    }
+
+    /// Stockage en mémoire, à la place du fichier app.ron.
+    #[derive(Default)]
+    struct FakeStorage(std::collections::HashMap<String, String>);
+
+    impl eframe::Storage for FakeStorage {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    /// La mémoire d'egui contient la position du curseur de chaque champ :
+    /// pour un mot de passe, c'est sa longueur. Elle ne doit plus rester
+    /// dans app.ron, même écrite par une version précédente.
+    #[test]
+    fn settings_drop_egui_memory_and_keep_theme_and_recent() {
+        let mut storage = FakeStorage::default();
+        storage.set_string(EGUI_MEMORY_KEY, "(cursor:(index:8))".into());
+        let mut recent = RecentFiles::default();
+        recent.push(Path::new("C:/bases/perso.kdbx"));
+
+        store_settings(&mut storage, &recent, egui::ThemePreference::Light);
+
+        assert!(storage.get_string(EGUI_MEMORY_KEY).is_none(), "mémoire d'egui effacée");
+        assert_eq!(load_theme(&storage), Some(egui::ThemePreference::Light));
+        let reloaded: RecentFiles = eframe::get_value(&storage, RECENT_KEY).unwrap();
+        assert_eq!(reloaded, recent);
     }
 
     #[test]
