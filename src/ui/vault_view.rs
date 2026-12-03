@@ -363,6 +363,17 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
     action
 }
 
+/// Le site d'une entrée n'est cliquable que s'il s'agit d'une adresse web.
+/// Une base peut venir de quelqu'un d'autre : un chemin (`\\serveur\partage`,
+/// `C:\…`) ou un autre protocole (`file:`, `cmd:`…) est affiché comme simple
+/// texte, pour ne jamais être ouvert par un clic. Les espaces, antislashs et
+/// caractères de contrôle, que le navigateur réinterpréterait, sont refusés.
+pub fn is_web_link(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+}
+
 /// Lit le raccourci clavier pressé dans cette image, s'il y en a un.
 fn read_shortcut(ui: &mut egui::Ui, state: &VaultViewState) -> Option<Shortcut> {
     if !state.shortcuts_enabled() {
@@ -708,7 +719,7 @@ fn entry_details(
             if !d.url.is_empty() {
                 ui.separator();
                 field(ui, "Site", |_| {}, |ui| {
-                    if d.url.starts_with("http://") || d.url.starts_with("https://") {
+                    if is_web_link(&d.url) {
                         ui.hyperlink_to(&d.url, &d.url).on_hover_text("Ouvrir dans le navigateur");
                     } else {
                         ui.add(egui::Label::new(&d.url).wrap());
@@ -754,6 +765,27 @@ mod tests {
     fn fixture(name: &str) -> Vault {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees").join(name);
         Vault::open(&path, "test").unwrap()
+    }
+
+    #[test]
+    fn only_web_addresses_are_clickable() {
+        for ok in ["https://exemple.ch", "http://exemple.ch/a?b=c", "HTTPS://Exemple.ch"] {
+            assert!(is_web_link(ok), "{ok}");
+        }
+        for refused in [
+            r"\\serveur\partage\page.html",
+            r"C:\Windows\System32\calc.exe",
+            "file:///C:/Windows/System32/calc.exe",
+            "cmd://calc.exe",
+            "javascript:alert(1)",
+            "exemple.ch",
+            r"http://\\serveur\partage",
+            "https://exemple.ch --autre-argument",
+            "https://exemple.ch\n",
+            "",
+        ] {
+            assert!(!is_web_link(refused), "{refused:?}");
+        }
     }
 
     #[test]
