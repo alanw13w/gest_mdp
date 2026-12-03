@@ -34,8 +34,9 @@ keepassxc4.kdbx
 test.kdbx
   Base créée avec Gest MDP (« Créer une nouvelle base »), donc avec ses
   réglages : KDBX 4.1, Argon2id (64 Mio, 10 passes, 2 fils). Utile pour
-  essayer l'application sur une base « maison » ; aucun test automatique
-  ne l'utilise (Argon2 à 64 Mio rendrait les tests lents).
+  essayer l'application sur une base « maison ». Les tests de app.rs
+  (save_all) l'utilisent sur une copie : chaque ouverture coûte
+  ~0,25 s (Argon2 à 64 Mio), les autres tests créent des bases rapides.
   Mot de passe maître : Pa$$w0rd
     (dans un terminal, entre apostrophes : 'Pa$$w0rd' ; entre guillemets
     doubles, le shell remplace $$ par un numéro de processus)
