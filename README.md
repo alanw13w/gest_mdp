@@ -11,6 +11,21 @@ passe** : préférez KeePassXC.
 Version actuelle : **1.0.0**. Les changements sont listés dans
 [`CHANGELOG.md`](CHANGELOG.md).
 
+## Télécharger
+
+**[Télécharger l'installateur pour Windows 10/11 (Gest-MDP-setup.exe, 7 Mo)](https://github.com/alanw13w/gest_mdp/releases/latest/download/Gest-MDP-setup.exe)**
+
+L'assistant installe Gest MDP pour vous seul (sans droits
+administrateur) ou pour tous les utilisateurs, ajoute un raccourci au
+menu Démarrer (bureau en option) et un désinstalleur dans « Applications
+installées ». Vos bases `.kdbx` ne sont jamais touchées.
+
+L'installateur n'est pas signé : Windows SmartScreen peut afficher
+« Windows a protégé votre ordinateur ». Cliquez sur « Informations
+complémentaires » puis « Exécuter quand même ». L'empreinte SHA-256 du
+fichier est indiquée sur la [page de la version](https://github.com/alanw13w/gest_mdp/releases/latest)
+pour vérifier le téléchargement (`Get-FileHash Gest-MDP-setup.exe`).
+
 ![Vue principale : groupes à gauche, entrées au centre, détail de l'entrée à droite avec le mot de passe affiché](docs/captures/vue-principale.png)
 
 ## Fonctionnalités
@@ -70,6 +85,16 @@ et le lancer tel quel.
 
 La première compilation est longue (plusieurs minutes) : les dépendances sont
 compilées une fois, puis réutilisées.
+
+Pour construire l'installateur (il faut [Inno Setup 6](https://jrsoftware.org/isinfo.php) :
+`winget install JRSoftware.InnoSetup`) :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\construire.ps1
+```
+
+Il compile la version optimisée, reprend la version de `Cargo.toml` et
+produit `target/installateur/Gest-MDP-setup.exe`.
 
 ## Essayer
 
@@ -148,7 +173,9 @@ la corbeille.
 | `src/generator.rs` | Générateur de mots de passe |
 | `src/clipboard.rs`, `src/idle.rs` | Minuteries du presse-papiers et du verrouillage |
 | `src/recent.rs` | Liste des bases récentes |
-| `src/icon.rs` | Icône dessinée par le code |
+| `src/icon.rs` | Icône dessinée par le code, et le fichier `assets/gest_mdp.ico` qui en est tiré |
+| `build.rs` | Intègre l'icône et la version au `.exe` Windows |
+| `installer/` | Assistant d'installation (Inno Setup) et script de construction |
 | `tests/donnees/` | Bases de test (données factices) |
 | `docs/captures/` | Captures d'écran de ce README |
 
@@ -197,5 +224,5 @@ cargo test -- --ignored --nocapture modify_keepassxc4
 - Pas de fichier-clé, de TOTP ni de gestion des pièces jointes.
 - egui et la bibliothèque `keepass` copient les chaînes en interne :
   `zeroize` réduit l'exposition des secrets en mémoire sans l'éliminer.
-- L'icône est celle de la fenêtre et de la barre des tâches ; le fichier
-  `.exe` garde l'icône par défaut dans l'Explorateur.
+- L'installateur n'est pas signé numériquement (avertissement SmartScreen,
+  voir « Télécharger »).

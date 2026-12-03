@@ -528,7 +528,17 @@ clôture :
 [x] cargo build --release : exe de 17,2 Mo lancé depuis un dossier vide,
     base ouverte, menu Options « Gest MDP 1.0.0 »
 [x] CHANGELOG.md, README (version, capture de l'historique)
-[x] Étiquette git v1.0.0
+[x] Icône dans l'Explorateur : assets/gest_mdp.ico généré depuis le
+    cadenas dessiné par le code (test qui vérifie qu'il est à jour),
+    intégré au .exe par build.rs (winresource) avec la version
+[x] Assistant d'installation Inno Setup (installer/), construit par
+    installer\construire.ps1 -> target\installateur\Gest-MDP-setup.exe
+    Vérifié : pages de l'assistant (français, icône), installation
+    silencieuse, raccourcis, lancement, désinstallation propre.
+    Piège : sans BOM UTF-8, Inno Setup et PowerShell 5.1 abîment les
+    accents des fichiers .iss / .txt / .ps1.
+[x] README : lien de téléchargement (release GitHub « latest »)
+[x] Étiquette git v1.0.0, release GitHub avec l'installateur
 
 Pour une version suivante, partir des « Extensions possibles » et des
 limites connues du README.

@@ -35,7 +35,13 @@ est dans `ETAPES_DEVELOPPEMENT.txt`.
 - Secrets effacés de la mémoire (`zeroize`), jamais dans un message.
 - Site d'une entrée cliquable seulement pour une adresse web.
 - Thème clair / sombre, raccourcis clavier, police Atkinson Hyperlegible.
-- Un seul exécutable Windows, sans DLL à installer.
+- Un seul exécutable Windows, sans DLL à installer, avec son icône et ses
+  informations de version.
+
+### Installation
+
+- Assistant d'installation Windows (`Gest-MDP-setup.exe`, Inno Setup) :
+  pour soi seul ou pour tous, raccourcis, désinstalleur.
 
 ### Limites connues
 
