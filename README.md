@@ -49,6 +49,8 @@ reste lisible par KeePassXC sans perte.
 | Déverrouillage : bases récentes, mot de passe maître | Éditeur : générateur et jauge de robustesse |
 | ![Vue principale en thème clair](docs/captures/theme-clair.png) | ![Bandeau et confirmation de conversion d'une base KDBX 3](docs/captures/conversion-kdbx3.png) |
 | Thème clair | Base KDBX 3 : bandeau et confirmation de conversion |
+| ![Historique d'une entrée : ancienne version dépliée, ancien mot de passe affiché, bouton Restaurer](docs/captures/historique.png) | |
+| Historique : ancienne version, « Restaurer » | |
 
 ## Compiler et lancer
 
