@@ -464,12 +464,43 @@ base ; je rouvre la base, le nouveau mot de passe est là.
 
 
 --------------------------------------------------------------------------------
+ÉTAPE 13 - Historique des versions d'une entrée                    [EN COURS]
+--------------------------------------------------------------------------------
+Pourquoi : chaque modification range déjà l'ancienne version dans
+l'historique (étape 5), mais on ne peut ni le voir ni s'en servir. Utile
+pour retrouver un ancien mot de passe changé par erreur.
+
+Piège repéré dans la bibliothèque keepass : elle insère la version
+qu'elle archive EN TÊTE de la liste, alors que les fichiers KeePass la
+rangent de la plus ancienne à la plus récente. On ne se fie donc pas à
+l'ordre : les versions sont triées par date. On ne réordonne pas la liste
+nous-mêmes : la bibliothèque y repère les pièces jointes par position.
+
+[ ] Vault::entry_history(id) : versions (champs standards + date), de la
+    plus récente à la plus ancienne + tests (base créée par nous, base
+    KeePassXC avec historique)
+[ ] Différences entre une version et l'entrée actuelle (titre, mot de
+    passe…) : fonction pure, testée
+[ ] Détail de l'entrée : volet « Historique » replié par défaut ; pour
+    chaque version : date, ce qui diffère de l'entrée actuelle, « Voir »
+    (mot de passe masqué, « Afficher » / « Copier »)
+[ ] « Restaurer » : remet les champs de cette version. Comme dans KeePass,
+    l'entrée actuelle part d'abord dans l'historique : rien n'est perdu,
+    pas besoin de confirmation. Seuls les champs standards sont restaurés
+    (pas les champs personnalisés ni les pièces jointes).
+[ ] README
+
+Critère de fin : je change le mot de passe d'une entrée, je retrouve
+l'ancien dans l'historique et je le restaure ; KeePassXC lit la base et
+montre les deux versions dans son propre historique.
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)
 - Codes TOTP (feature « totp » de la bibliothèque keepass)
 - Pièces jointes : voir / exporter / ajouter
-- Historique des versions d'une entrée
 - Champs personnalisés (ajout / édition)
 
 
