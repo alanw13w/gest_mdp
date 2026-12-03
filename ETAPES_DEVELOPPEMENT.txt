@@ -464,7 +464,7 @@ base ; je rouvre la base, le nouveau mot de passe est là.
 
 
 --------------------------------------------------------------------------------
-ÉTAPE 13 - Historique des versions d'une entrée                    [EN COURS]
+ÉTAPE 13 - Historique des versions d'une entrée                    [TERMINÉE]
 --------------------------------------------------------------------------------
 Pourquoi : chaque modification range déjà l'ancienne version dans
 l'historique (étape 5), mais on ne peut ni le voir ni s'en servir. Utile
@@ -476,23 +476,39 @@ rangent de la plus ancienne à la plus récente. On ne se fie donc pas à
 l'ordre : les versions sont triées par date. On ne réordonne pas la liste
 nous-mêmes : la bibliothèque y repère les pièces jointes par position.
 
-[ ] Vault::entry_history(id) : versions (champs standards + date), de la
+[x] Vault::entry_history(id) : versions (champs standards + date), de la
     plus récente à la plus ancienne + tests (base créée par nous, base
     KeePassXC avec historique)
-[ ] Différences entre une version et l'entrée actuelle (titre, mot de
+[x] Différences entre une version et l'entrée actuelle (titre, mot de
     passe…) : fonction pure, testée
-[ ] Détail de l'entrée : volet « Historique » replié par défaut ; pour
+[x] Détail de l'entrée : volet « Historique » replié par défaut ; pour
     chaque version : date, ce qui diffère de l'entrée actuelle, « Voir »
     (mot de passe masqué, « Afficher » / « Copier »)
-[ ] « Restaurer » : remet les champs de cette version. Comme dans KeePass,
+[x] « Restaurer » : remet les champs de cette version. Comme dans KeePass,
     l'entrée actuelle part d'abord dans l'historique : rien n'est perdu,
     pas besoin de confirmation. Seuls les champs standards sont restaurés
     (pas les champs personnalisés ni les pièces jointes).
-[ ] README
+[x] README
 
 Critère de fin : je change le mot de passe d'une entrée, je retrouve
 l'ancien dans l'historique et je le restaure ; KeePassXC lit la base et
 montre les deux versions dans son propre historique.
+
+Vérifié dans l'application (copie de keepassxc4.kdbx, pilotée au
+clavier / à la souris avec captures) : volet replié, versions datées,
+« Mot de passe et site différents », ancien mot de passe affiché,
+« Restaurer », Ctrl+S. Relu avec keepassxc-cli export : base lisible,
+3 versions dans l'historique.
+
+Constaté au passage : keepassxc4.kdbx contient en fait DEUX versions
+(KeePassXC en a archivé une à l'import) ; et l'ordre dans le fichier
+n'est plus chronologique après une modification (voir le piège plus
+haut) -> ajouté aux limites connues du README. Pour le corriger, il
+faudrait que la bibliothèque archive en fin de liste.
+
+Détail ajouté après la vérification à l'écran : site / notes vides mais
+différents de l'entrée actuelle sont affichés (« Non renseigné »), sinon
+« site différent » ne se voyait pas. 147 tests.
 
 
 --------------------------------------------------------------------------------

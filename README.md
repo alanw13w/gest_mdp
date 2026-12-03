@@ -22,7 +22,10 @@ passe** : préférez KeePassXC.
 - Arborescence des groupes, liste des entrées, détail d'une entrée
 - Recherche dans toutes les entrées (titre, utilisateur, URL)
 - Ajouter, modifier, supprimer des entrées et des groupes ; corbeille
-  compatible KeePass ; historique des versions conservé
+  compatible KeePass
+- Historique des versions d'une entrée : date et champs changés, ancien
+  mot de passe à afficher ou copier, « Restaurer » (la version actuelle
+  est d'abord gardée dans l'historique)
 - Générateur de mots de passe (longueur, types de caractères, robustesse)
 - Copie de l'utilisateur / du mot de passe ; presse-papiers effacé après 20 s
 - Verrouillage automatique après 5 minutes d'inactivité
@@ -35,7 +38,7 @@ passe** : préférez KeePassXC.
   les chiffres et les symboles en couleur, jauge de robustesse
 
 Tout ce que Gest MDP n'affiche pas (champs personnalisés, pièces jointes,
-historique, icônes…) est conservé à l'enregistrement : une base modifiée
+icônes…) est conservé à l'enregistrement : une base modifiée
 reste lisible par KeePassXC sans perte.
 
 ## Captures d'écran
@@ -177,6 +180,14 @@ cargo test -- --ignored --nocapture modify_keepassxc4
   ouverte tant qu'on n'a pas répondu.
 - L'historique des entrées n'est pas raccourci (KeePassXC le fera à son
   prochain enregistrement).
+- Dans le fichier, l'historique n'est plus rangé par date après une
+  modification : la bibliothèque `keepass` place la version archivée en
+  tête, KeePass la met à la fin. Gest MDP trie l'affichage par date, et
+  KeePassXC lit la base sans erreur ; mais s'il raccourcit l'historique,
+  il pourrait retirer une version récente plutôt que la plus ancienne.
+- « Restaurer » ne remet que les champs standards (titre, utilisateur,
+  mot de passe, site, notes), pas les champs personnalisés ni les pièces
+  jointes de l'ancienne version.
 - Pas de fichier-clé, de TOTP ni de gestion des pièces jointes.
 - egui et la bibliothèque `keepass` copient les chaînes en interne :
   `zeroize` réduit l'exposition des secrets en mémoire sans l'éliminer.

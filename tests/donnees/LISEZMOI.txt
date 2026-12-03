@@ -21,7 +21,9 @@ keepassxc4.kdbx
   Contenu : groupe "Internet" > entrée "Exemple" (comme keepassxc.kdbx) avec
     - un champ personnalisé protégé "Code PIN" = 1234
     - des CustomData (clé "gest_mdp_test") -> c'est ce qui force KDBX 4
-    - une version précédente dans l'historique (mot de passe "ancien-mdp")
+    - deux versions dans l'historique : celle ajoutée à la main (mot de
+      passe "ancien-mdp", sans URL) et une copie de l'entrée archivée par
+      KeePassXC lors de l'import
     - une pièce jointe note.txt
 
   Recréer (keepassxc-cli ne sait pas écrire du KDBX 4 directement) :
