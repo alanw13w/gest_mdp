@@ -84,6 +84,66 @@ pub fn app_icon(size: u32) -> IconData {
     IconData { rgba, width: size, height: size }
 }
 
+/// Tailles rangées dans `assets/gest_mdp.ico` (Explorateur, menu Démarrer,
+/// bureau, assistant d'installation).
+#[cfg(test)]
+pub const ICO_SIZES: [u32; 6] = [16, 24, 32, 48, 64, 256];
+
+/// Fichier .ico (format Windows) contenant l'icône à chaque taille.
+///
+/// Chaque image est un bitmap 32 bits (BGRA, lignes de bas en haut, suivi
+/// d'un masque « AND » tout à zéro : c'est l'alpha qui fait la transparence).
+/// Sert à régénérer `assets/gest_mdp.ico` (test ignoré `export_ico`) ; un
+/// test vérifie que le fichier versionné est toujours à jour.
+#[cfg(test)]
+pub fn ico_file(sizes: &[u32]) -> Vec<u8> {
+    let images: Vec<Vec<u8>> = sizes
+        .iter()
+        .map(|&size| {
+            let icon = app_icon(size);
+            let mask_row = size.div_ceil(32) * 4; // 1 bit par pixel, lignes de 4 octets
+            let mut bmp = Vec::new();
+            // BITMAPINFOHEADER : hauteur doublée (image + masque), convention .ico.
+            for v in [40, size, size * 2] {
+                bmp.extend_from_slice(&v.to_le_bytes());
+            }
+            bmp.extend_from_slice(&1u16.to_le_bytes()); // plans
+            bmp.extend_from_slice(&32u16.to_le_bytes()); // bits par pixel
+            bmp.extend_from_slice(&[0; 24]); // pas de compression, tailles et palette par défaut
+            for y in (0..size).rev() {
+                for x in 0..size {
+                    let i = ((y * size + x) * 4) as usize;
+                    let [r, g, b, a] = icon.rgba[i..i + 4] else { unreachable!() };
+                    bmp.extend_from_slice(&[b, g, r, a]);
+                }
+            }
+            bmp.resize(bmp.len() + (mask_row * size) as usize, 0);
+            bmp
+        })
+        .collect();
+
+    let count = sizes.len() as u16;
+    let mut ico = Vec::new();
+    for v in [0u16, 1, count] {
+        // réservé, type 1 = icône, nombre d'images
+        ico.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut offset = 6 + 16 * sizes.len() as u32;
+    for (&size, bmp) in sizes.iter().zip(&images) {
+        let side = if size >= 256 { 0 } else { size as u8 }; // 0 veut dire 256
+        ico.extend_from_slice(&[side, side, 0, 0]); // largeur, hauteur, palette, réservé
+        ico.extend_from_slice(&1u16.to_le_bytes());
+        ico.extend_from_slice(&32u16.to_le_bytes());
+        ico.extend_from_slice(&(bmp.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&offset.to_le_bytes());
+        offset += bmp.len() as u32;
+    }
+    for bmp in images {
+        ico.extend_from_slice(&bmp);
+    }
+    ico
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +174,70 @@ mod tests {
 
         let [r, g, b, _] = pixel(&icon, 32, 38); // trou de la serrure : bleu
         assert_eq!([r, g, b], BACKGROUND);
+    }
+
+    fn u16_at(data: &[u8], i: usize) -> u16 {
+        u16::from_le_bytes([data[i], data[i + 1]])
+    }
+
+    fn u32_at(data: &[u8], i: usize) -> u32 {
+        u32::from_le_bytes(data[i..i + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn ico_file_lists_every_size_with_its_bitmap() {
+        let ico = ico_file(&[16, 256]);
+        assert_eq!((u16_at(&ico, 0), u16_at(&ico, 2), u16_at(&ico, 4)), (0, 1, 2));
+
+        // Entrée 16 px, puis 256 px (écrit 0).
+        assert_eq!(&ico[6..8], &[16, 16]);
+        assert_eq!(&ico[22..24], &[0, 0]);
+
+        for (entry, size) in [(6, 16u32), (22, 256)] {
+            let (len, offset) = (u32_at(&ico, entry + 8) as usize, u32_at(&ico, entry + 12) as usize);
+            let bmp = &ico[offset..offset + len];
+            assert_eq!(u32_at(bmp, 4), size, "largeur");
+            assert_eq!(u32_at(bmp, 8), size * 2, "hauteur doublée");
+            assert_eq!(u16_at(bmp, 14), 32, "32 bits");
+            let mask = size.div_ceil(32) * 4 * size;
+            assert_eq!(len as u32, 40 + size * size * 4 + mask);
+        }
+        let last = (u32_at(&ico, 22 + 12) + u32_at(&ico, 22 + 8)) as usize;
+        assert_eq!(last, ico.len(), "rien après la dernière image");
+    }
+
+    #[test]
+    fn ico_pixels_are_bgra_bottom_up() {
+        let size = 32;
+        let icon = app_icon(size);
+        let ico = ico_file(&[size]);
+        let pixels = u32_at(&ico, 18) as usize + 40;
+        // Premier pixel du fichier = coin bas gauche de l'image.
+        let [r, g, b, a] = pixel(&icon, 0, size - 1);
+        assert_eq!(&ico[pixels..pixels + 4], &[b, g, r, a]);
+        // Un pixel du cadenas, ligne 20 depuis le haut.
+        let (x, y) = (10, 20);
+        let [r, g, b, a] = pixel(&icon, x, y);
+        let i = pixels + (((size - 1 - y) * size + x) * 4) as usize;
+        assert_eq!(&ico[i..i + 4], &[b, g, r, a]);
+    }
+
+    fn ico_path() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/gest_mdp.ico")
+    }
+
+    /// Si l'icône change, régénérer le fichier :
+    /// cargo test -- --ignored export_ico
+    #[test]
+    #[ignore]
+    fn export_ico() {
+        std::fs::write(ico_path(), ico_file(&ICO_SIZES)).unwrap();
+    }
+
+    #[test]
+    fn versioned_ico_matches_the_drawn_icon() {
+        let on_disk = std::fs::read(ico_path()).expect("assets/gest_mdp.ico manquant : cargo test -- --ignored export_ico");
+        assert!(on_disk == ico_file(&ICO_SIZES), "assets/gest_mdp.ico périmé : cargo test -- --ignored export_ico");
     }
 
     #[test]
