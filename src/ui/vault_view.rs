@@ -263,6 +263,8 @@ pub enum VaultAction {
     Lock,
     CopyToClipboard(Zeroizing<String>),
     SaveEntry(EditTarget, EntryFields),
+    /// Remettre les champs d'une ancienne version (`date` : pour le message).
+    RestoreVersion { id: EntryId, fields: EntryFields, date: String },
     DeleteEntry(EntryId),
     AddGroup { parent: GroupId, name: String },
     RenameGroup { id: GroupId, name: String },
@@ -834,8 +836,21 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
                                 }
                             });
                         });
-                        if open && let Some(a) = history_version(ui, state, &version.fields, &differences) {
-                            action = Some(a);
+                        if open {
+                            if let Some(a) = history_version(ui, state, &version.fields, &differences) {
+                                action = Some(a);
+                            }
+                            // Inutile de restaurer une version identique à l'actuelle.
+                            if !differences.is_empty() {
+                                ui.add_space(8.0);
+                                let restore = widgets::primary_button(ui, "Restaurer cette version").on_hover_text(
+                                    "Remet ces champs dans l'entrée. La version actuelle est d'abord gardée dans l'historique.",
+                                );
+                                if restore.clicked() {
+                                    let date = version.modified.map_or("date inconnue".to_owned(), format_local);
+                                    action = Some(VaultAction::RestoreVersion { id, fields: version.fields.clone(), date });
+                                }
+                            }
                         }
                     });
                 ui.add_space(6.0);

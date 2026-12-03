@@ -403,6 +403,16 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
             state.entry_saved(id);
             if changed { "Entrée modifiée." } else { "Aucune modification." }.to_owned()
         }
+        VaultAction::RestoreVersion { id, fields, date } => {
+            // Comme une modification : la version actuelle part dans l'historique.
+            let changed = vault.update_entry(id, &fields)?;
+            state.entry_saved(id);
+            if changed {
+                format!("Version du {date} restaurée.")
+            } else {
+                "Cette version est identique à l'entrée actuelle.".to_owned()
+            }
+        }
         VaultAction::DeleteEntry(id) => {
             let deletion = vault.delete_entry(id)?;
             state.entry_deleted(id);
@@ -624,6 +634,43 @@ mod tests {
         assert!(state.is_editing(), "la saisie est gardée");
         assert!(!vault.is_dirty());
         assert_eq!(std::fs::read(vault.path()).unwrap(), before, "fichier intact");
+    }
+
+    #[test]
+    fn restoring_a_version_keeps_the_current_one_in_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let id = vault.search("adobe")[0].entry.id;
+        let mut state = VaultViewState::default();
+
+        let mut changed = crate::vault::EntryFields::from(&vault.entry_details(id).unwrap());
+        changed.password = Zeroizing::new("nouveau".into());
+        vault.update_entry(id, &changed).unwrap();
+        let old = vault.entry_history(id).remove(0);
+        assert_eq!(old.fields.password.as_str(), "1234");
+
+        let action = VaultAction::RestoreVersion { id, fields: old.fields, date: "01.12.2026 à 09:00".into() };
+        let message = apply_edit(&mut vault, &mut state, action).unwrap();
+        assert_eq!(message, "Version du 01.12.2026 à 09:00 restaurée.");
+        assert_eq!(vault.entry_details(id).unwrap().password.as_str(), "1234");
+
+        let passwords: Vec<String> = vault.entry_history(id).iter().map(|v| v.fields.password.to_string()).collect();
+        assert_eq!(passwords, ["nouveau", "1234"], "rien n'est perdu");
+        assert!(vault.is_dirty());
+    }
+
+    #[test]
+    fn restoring_an_identical_version_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let id = vault.search("adobe")[0].entry.id;
+        let same = crate::vault::EntryFields::from(&vault.entry_details(id).unwrap());
+
+        let action = VaultAction::RestoreVersion { id, fields: same, date: "hier".into() };
+        let message = apply_edit(&mut vault, &mut VaultViewState::default(), action).unwrap();
+        assert_eq!(message, "Cette version est identique à l'entrée actuelle.");
+        assert!(vault.entry_history(id).is_empty());
+        assert!(!vault.is_dirty());
     }
 
     #[test]
