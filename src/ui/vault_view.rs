@@ -116,6 +116,11 @@ impl VaultViewState {
         self.editor.is_some()
     }
 
+    #[cfg(test)]
+    pub fn open_editor(&mut self, editor: EntryEditor) {
+        self.editor = Some(editor);
+    }
+
     /// Une entrée est-elle ouverte dans l'éditeur avec des changements pas
     /// encore validés ? (Éditeur ouvert sans rien toucher : non.)
     pub fn has_pending_entry(&self) -> bool {

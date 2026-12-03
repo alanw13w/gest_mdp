@@ -133,8 +133,11 @@ impl GestMdpApp {
         self.toasts.show(text, Instant::now());
     }
 
+    /// Base modifiée, OU entrée tapée dans l'éditeur mais pas validée :
+    /// verrouiller / fermer poserait la question « Enregistrer ? ».
     fn has_unsaved_changes(&self) -> bool {
-        self.vault.as_ref().is_some_and(Vault::is_dirty)
+        let unsaved = self.unsaved();
+        unsaved.entry_in_editor || unsaved.vault
     }
 
     /// Ce qui serait perdu en verrouillant / fermant maintenant.
@@ -191,10 +194,11 @@ impl GestMdpApp {
             return;
         };
 
-        let vault = &mut self.vault;
-        let save = || match vault {
-            Some(v) => v.save().map_err(|e| e.to_string()),
-            None => Ok(()),
+        let (vault, screen) = (&mut self.vault, &mut self.screen);
+        let save = || match (vault, screen) {
+            (Some(vault), Screen::Unlocked(state)) => save_all(vault, state),
+            (Some(vault), Screen::Locked(_)) => vault.save().map_err(|e| e.to_string()),
+            (None, _) => Ok(()),
         };
         match unsaved::resolve(choice, save) {
             Ok(proceed) => {
@@ -363,6 +367,17 @@ impl GestMdpApp {
             }
         }
     }
+}
+
+/// « Enregistrer » dans la question avant verrouillage / fermeture : valide
+/// d'abord l'entrée en cours d'édition (comme le bouton Valider), puis
+/// enregistre la base. Au premier échec on s'arrête et on renvoie le
+/// message : la question reste affichée, rien n'est perdu.
+fn save_all(vault: &mut Vault, state: &mut VaultViewState) -> Result<(), String> {
+    if let Some(action) = state.submit_pending_entry()? {
+        apply_edit(vault, state, action).map_err(|e| e.to_string())?;
+    }
+    vault.save().map_err(|e| e.to_string())
 }
 
 /// Exécute une modification de la base, met à jour la sélection en
@@ -543,6 +558,7 @@ fn load_theme(storage: &dyn eframe::Storage) -> Option<egui::ThemePreference> {
 mod tests {
     use super::*;
 
+    use crate::ui::entry_editor::EntryEditor;
     use eframe::Storage as _;
     use std::path::Path;
     use std::sync::Arc;
@@ -562,6 +578,63 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         panic!("l'ouverture n'a pas abouti en 10 s");
+    }
+
+    /// Copie de tests/donnees/test.kdbx (KDBX 4) dans un dossier temporaire.
+    fn kdbx4_copy(dir: &Path) -> Vault {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees/test.kdbx");
+        let path = dir.join("test.kdbx");
+        std::fs::copy(source, &path).unwrap();
+        Vault::open(&path, "Pa$$w0rd").unwrap()
+    }
+
+    fn editing_new_entry(vault: &Vault, title: &str, username: &str) -> VaultViewState {
+        let mut state = VaultViewState::default();
+        let mut editor = EntryEditor::new_entry(vault.root_id());
+        editor.fields.title = title.into();
+        editor.fields.username = username.into();
+        state.open_editor(editor);
+        state
+    }
+
+    #[test]
+    fn save_all_writes_the_entry_being_edited() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let mut state = editing_new_entry(&vault, "Pas encore validée", "bob");
+
+        assert_eq!(save_all(&mut vault, &mut state), Ok(()));
+        assert!(!state.is_editing(), "l'éditeur est fermé, l'entrée sélectionnée");
+        assert!(!vault.is_dirty());
+
+        let reopened = Vault::open(vault.path(), "Pa$$w0rd").unwrap();
+        let found = reopened.search("Pas encore validée");
+        assert_eq!(found.len(), 1, "l'entrée est dans le fichier");
+    }
+
+    #[test]
+    fn save_all_refuses_an_invalid_entry_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let before = std::fs::read(vault.path()).unwrap();
+        let mut state = editing_new_entry(&vault, "", "bob");
+
+        let error = save_all(&mut vault, &mut state).unwrap_err();
+        assert!(error.contains("titre est obligatoire"), "{error}");
+        assert!(state.is_editing(), "la saisie est gardée");
+        assert!(!vault.is_dirty());
+        assert_eq!(std::fs::read(vault.path()).unwrap(), before, "fichier intact");
+    }
+
+    #[test]
+    fn save_all_without_editor_just_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        vault.add_group(vault.root_id(), "Nouveau").unwrap();
+        let mut state = VaultViewState::default();
+
+        assert_eq!(save_all(&mut vault, &mut state), Ok(()));
+        assert!(!vault.is_dirty());
     }
 
     #[test]
