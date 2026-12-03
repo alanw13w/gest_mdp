@@ -148,6 +148,7 @@ impl Vault {
     ///   1. écriture complète dans `<fichier>.tmp`
     ///   2. copie de l'ancien fichier en `<fichier>.bak`
     ///   3. renommage `.tmp` -> fichier final
+    ///
     /// Si le programme plante en 1 ou 2, l'original est intact.
     pub fn save(&mut self) -> Result<(), VaultError> {
         if let Some(format) = self.old_format() {

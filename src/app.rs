@@ -39,7 +39,9 @@ pub enum Screen {
     /// Aucune base ouverte : choix du fichier + mot de passe maître.
     Locked(ui::unlock::UnlockForm),
     /// Base déverrouillée : arborescence, liste des entrées, édition.
-    Unlocked(ui::vault_view::VaultViewState),
+    /// En `Box` : cet état est bien plus gros que le formulaire (éditeur,
+    /// dialogues…), et chaque `Screen` prendrait sinon sa taille.
+    Unlocked(Box<ui::vault_view::VaultViewState>),
 }
 
 pub struct GestMdpApp {

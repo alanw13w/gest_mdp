@@ -597,11 +597,9 @@ fn group_menu(ui: &mut egui::Ui, id: GroupId, name: &str, state: &mut VaultViewS
         state.open_dialog(Dialog::RenameGroup { id, name: name.to_owned() });
         ui.close();
     }
-    if Some(id) == ctx.bin {
-        if ui.button("Vider la corbeille…").clicked() {
-            state.open_dialog(Dialog::EmptyRecycleBin);
-            ui.close();
-        }
+    if Some(id) == ctx.bin && ui.button("Vider la corbeille…").clicked() {
+        state.open_dialog(Dialog::EmptyRecycleBin);
+        ui.close();
     }
     if id != ctx.root {
         ui.separator();
@@ -1056,7 +1054,7 @@ mod tests {
     #[test]
     fn saving_an_entry_closes_editor_and_selects_it() {
         let mut state = VaultViewState::default();
-        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        state.open_editor(EntryEditor::new_entry(GroupId::new()));
         assert!(state.is_editing());
 
         let id = EntryId::new();
@@ -1083,7 +1081,7 @@ mod tests {
     fn pending_entry_is_submitted_like_the_validate_button() {
         let group = GroupId::new();
         let mut state = VaultViewState::default();
-        state.editor = Some(EntryEditor::new_entry(group));
+        state.open_editor(EntryEditor::new_entry(group));
         state.editor.as_mut().unwrap().fields.title = "Banque".into();
 
         let Ok(Some(VaultAction::SaveEntry(target, fields))) = state.submit_pending_entry() else {
@@ -1096,7 +1094,7 @@ mod tests {
     #[test]
     fn pending_entry_without_title_is_refused_with_a_reason() {
         let mut state = VaultViewState::default();
-        state.editor = Some(EntryEditor::new_entry(GroupId::new()));
+        state.open_editor(EntryEditor::new_entry(GroupId::new()));
         state.editor.as_mut().unwrap().fields.username = "bob".into();
 
         let Err(message) = state.submit_pending_entry() else {
