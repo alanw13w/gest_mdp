@@ -8,6 +8,8 @@ de bureau qui manipule des données chiffrées. Le code est commenté en
 français et découpé pour être lu. **Ne l'utilisez pas pour vos vrais mots de
 passe** : préférez KeePassXC.
 
+![Vue principale : groupes à gauche, entrées au centre, détail de l'entrée à droite avec le mot de passe affiché](docs/captures/vue-principale.png)
+
 ## Fonctionnalités
 
 - Ouvrir une base `.kdbx` (KDBX 3.1 et 4) ou en créer une nouvelle (KDBX 4,
@@ -34,6 +36,15 @@ Tout ce que Gest MDP n'affiche pas (champs personnalisés, pièces jointes,
 historique, icônes…) est conservé à l'enregistrement : une base modifiée
 reste lisible par KeePassXC sans perte.
 
+## Captures d'écran
+
+| | |
+|---|---|
+| ![Écran de déverrouillage avec la liste des bases récentes](docs/captures/deverrouillage.png) | ![Éditeur d'entrée avec un mot de passe généré et la jauge de robustesse](docs/captures/editeur.png) |
+| Déverrouillage : bases récentes, mot de passe maître | Éditeur : générateur et jauge de robustesse |
+| ![Vue principale en thème clair](docs/captures/theme-clair.png) | ![Bandeau et confirmation de conversion d'une base KDBX 3](docs/captures/conversion-kdbx3.png) |
+| Thème clair | Base KDBX 3 : bandeau et confirmation de conversion |
+
 ## Compiler et lancer
 
 Il faut Rust (installer avec [rustup](https://rustup.rs)).
@@ -52,14 +63,14 @@ compilées une fois, puis réutilisées.
 
 ## Essayer
 
-Deux bases de test sont fournies dans `tests/donnees/` (mot de passe
-maître : `test`), décrites dans `tests/donnees/LISEZMOI.txt` :
+Trois bases de test, avec des données factices, sont fournies dans
+`tests/donnees/` et décrites dans `tests/donnees/LISEZMOI.txt` :
 
-- `keepassxc.kdbx` : créée par KeePassXC, au format KDBX 3.1. L'enregistrer
-  la convertit en KDBX 4 : faites-le sur une **copie**, pour garder la base
-  de test au format KDBX 3.
-- `keepassxc4.kdbx` : KDBX 4, avec un champ personnalisé, un historique et
-  une pièce jointe.
+| Base | Mot de passe maître | Contenu |
+|---|---|---|
+| `keepassxc.kdbx` | `test` | Créée par KeePassXC, KDBX 3.1. L'enregistrer la convertit en KDBX 4 : faites-le sur une **copie**, pour garder la base de test au format KDBX 3. |
+| `keepassxc4.kdbx` | `test` | KDBX 4, avec un champ personnalisé, un historique et une pièce jointe. |
+| `test.kdbx` | `Pa$$w0rd` | Créée par Gest MDP : KDBX 4.1, Argon2id. |
 
 Pour essayer le verrouillage automatique sans attendre 5 minutes :
 
@@ -90,6 +101,10 @@ la corbeille.
 - Enregistrement sûr : écriture dans `base.kdbx.tmp`, copie de l'ancienne
   version en `base.kdbx.bak`, puis remplacement. Un plantage pendant
   l'écriture ne peut pas abîmer la base.
+- Conversion KDBX 3 -> KDBX 4 vérifiée : le fichier converti est relu avec
+  le mot de passe et comparé à toute la base en mémoire (entrées, mots de
+  passe, historique, pièces jointes) avant de remplacer l'original, dont une
+  copie est gardée.
 - Les mots de passe sont gardés dans des `Zeroizing<String>`, effacés de la
   mémoire quand ils ne servent plus. Aucun type contenant un secret
   n'implémente `Debug`, pour qu'un secret ne finisse jamais dans un message.
@@ -115,6 +130,8 @@ la corbeille.
 | `src/clipboard.rs`, `src/idle.rs` | Minuteries du presse-papiers et du verrouillage |
 | `src/recent.rs` | Liste des bases récentes |
 | `src/icon.rs` | Icône dessinée par le code |
+| `tests/donnees/` | Bases de test (données factices) |
+| `docs/captures/` | Captures d'écran de ce README |
 
 La logique (validation, recherche, minuteries…) est écrite en fonctions
 pures, hors du code d'interface, pour pouvoir être testée.
@@ -125,6 +142,11 @@ pures, hors du code d'interface, pour pouvoir être testée.
 ```sh
 cargo test
 ```
+
+123 tests : couche données (ouverture, enregistrement, modification,
+recherche, conversion KDBX 3 sans perte), générateur, minuteries, et la
+logique des écrans (formulaires, dialogues, raccourcis), écrite hors egui
+pour être testable.
 
 Deux vérifications manuelles produisent des bases à relire avec KeePassXC :
 
