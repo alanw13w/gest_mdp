@@ -643,12 +643,10 @@ fn entry_list(ui: &mut egui::Ui, state: &mut VaultViewState, ctx: &TreeContext<'
     let group = state.current_group(ctx.root);
     let name = vault.group_name(group).unwrap_or_default();
     let entries = vault.entries_in(group);
+    // Boutons placés d'abord (à droite), puis le titre dans la place qui
+    // reste : un nom long est raccourci (« … », complet au survol) au lieu
+    // de passer sous les boutons.
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            let shown = if name.is_empty() { "(racine)" } else { name.as_str() };
-            ui.label(RichText::new(shown).text_style(theme::title_style()));
-            ui.label(RichText::new(entry_count_text(entries.len())).color(p.muted));
-        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.menu_button(RichText::new("⋯").size(18.0), |ui| group_menu(ui, group, &name, state, ctx))
                 .response
@@ -656,6 +654,11 @@ fn entry_list(ui: &mut egui::Ui, state: &mut VaultViewState, ctx: &TreeContext<'
             if widgets::primary_button(ui, "+  Nouvelle entrée").on_hover_text("Ctrl+N").clicked() {
                 state.editor = Some(EntryEditor::new_entry(group));
             }
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                let shown = if name.is_empty() { "(racine)" } else { name.as_str() };
+                ui.add(egui::Label::new(RichText::new(shown).text_style(theme::title_style())).truncate());
+                ui.label(RichText::new(entry_count_text(entries.len())).color(p.muted));
+            });
         });
     });
     ui.add_space(10.0);
