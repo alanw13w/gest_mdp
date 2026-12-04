@@ -565,6 +565,26 @@ docs/superpowers/plans/2026-12-04-enregistrement-auto.md.
 
 
 --------------------------------------------------------------------------------
+VERSION 1.2.0 - Icônes et couleurs                                [TERMINÉE]
+--------------------------------------------------------------------------------
+But : moins de texte à lire, des icônes qui font le même travail ; fond
+noir, violet et bleu. Design et plan :
+docs/superpowers/specs/2026-12-04-ui-icones-couleurs-design.md et
+docs/superpowers/plans/2026-12-04-ui-icones-couleurs.md.
+
+[x] Palette noir / violet / bleu + couleur d'avertissement (theme.rs),
+    contrastes testés dans les deux thèmes
+[x] Logo : cadenas violet sur noir (icon.rs, assets/gest_mdp.ico)
+[x] Icônes Lucide en SVG (assets/icones/, ui/icons.rs) teintées par egui ;
+    boutons-icônes avec info-bulle et raccourci (widgets.rs)
+[x] Notifications typées avec icône (toast.rs), messages raccourcis
+[x] Écran principal, formulaire, déverrouillage : icônes à la place des
+    mots ; confirmations gardées en mots, phrases raccourcies
+[x] cargo test et cargo clippy --all-targets : verts, aucun avertissement
+[x] README, CHANGELOG, version 1.2.0
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)

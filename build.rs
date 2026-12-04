@@ -3,7 +3,7 @@
 //! Sous Windows, il intègre au .exe une ressource contenant l'icône
 //! (`assets/gest_mdp.ico`) et les informations de version : l'Explorateur,
 //! le menu Démarrer et « Propriétés > Détails » affichent alors le cadenas
-//! et « Gest MDP 1.0.0 » au lieu de l'icône par défaut.
+//! et « Gest MDP » avec son numéro de version au lieu de l'icône par défaut.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/gest_mdp.ico");

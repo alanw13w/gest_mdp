@@ -24,7 +24,7 @@ use crate::vault::{Deletion, Vault, VaultError};
 
 pub const APP_NAME: &str = "Gest MDP";
 
-/// « Gest MDP 1.0.0 » : version lue dans Cargo.toml à la compilation.
+/// « Gest MDP 1.2.0 » : version lue dans Cargo.toml à la compilation.
 pub fn version_text() -> String {
     format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))
 }
@@ -892,7 +892,7 @@ mod tests {
 
     #[test]
     fn version_comes_from_cargo_toml() {
-        assert_eq!(version_text(), "Gest MDP 1.1.0");
+        assert_eq!(version_text(), "Gest MDP 1.2.0");
     }
 
     #[test]

@@ -1,5 +1,28 @@
 # Journal des versions
 
+## 1.2.0 — 4 décembre 2026
+
+### Des icônes plutôt que des mots
+
+- Les boutons d'action sont des icônes (jeu Lucide, licence ISC) : chercher,
+  enregistrer, verrouiller, options, nouvelle entrée, modifier, supprimer,
+  copier, afficher / masquer, générer, restaurer… Le nom de l'action et son
+  raccourci clavier s'affichent au survol.
+- Chaque champ du détail (utilisateur, mot de passe, site, notes, date) est
+  précédé de son icône ; les menus montrent une icône devant chaque mot.
+- Les fenêtres de confirmation gardent leurs mots ; leurs phrases sont plus
+  courtes.
+- Les notifications ont une icône et un sens : enregistré (coche bleue),
+  information, avertissement (ambre), erreur (rouge). Messages raccourcis.
+
+### Nouvelles couleurs
+
+- Fond noir, violet pour l'action principale, bleu pour le survol, les
+  liens et les symboles du mot de passe. Thème clair adapté. Contrastes
+  vérifiés par les tests (WCAG).
+- Jauge de robustesse : rouge, ambre, bleu.
+- Logo : cadenas violet sur fond noir.
+
 ## 1.1.0 — 4 décembre 2026
 
 ### Enregistrement automatique

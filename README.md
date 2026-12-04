@@ -8,7 +8,7 @@ de bureau qui manipule des données chiffrées. Le code est commenté en
 français et découpé pour être lu. **Ne l'utilisez pas pour vos vrais mots de
 passe** : préférez KeePassXC.
 
-Version actuelle : **1.1.0**. Les changements sont listés dans
+Version actuelle : **1.2.0**. Les changements sont listés dans
 [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Télécharger
@@ -55,7 +55,9 @@ pour vérifier le téléchargement (`Get-FileHash Gest-MDP-setup.exe`).
   cours d'édition pas encore validée, ou un enregistrement raté (`*` dans
   le titre)
 - Thème clair / sombre (ou celui du système), raccourcis clavier
-- Interface « coffre-fort » : ardoise et laiton, police Atkinson
+- Des icônes plutôt que des mots : le nom de l'action et son raccourci
+  s'affichent au survol ; les confirmations gardent leurs mots
+- Interface noire, violette et bleue, police Atkinson
   Hyperlegible (aucun caractère confondable), mot de passe affiché avec
   les chiffres et les symboles en couleur, jauge de robustesse
 
@@ -171,10 +173,12 @@ la corbeille.
 | `src/app.rs` | État de l'application ; seul endroit qui exécute les actions |
 | `src/vault.rs` | Seul module qui parle à la bibliothèque `keepass` : ouvrir, lire, modifier, enregistrer |
 | `src/ui/` | Écrans egui : ils dessinent et renvoient des *actions*, sans toucher au disque |
-| `src/ui/theme.rs` | Identité visuelle : couleurs (ardoise et laiton), polices, espacements |
+| `src/ui/theme.rs` | Identité visuelle : couleurs (noir, violet, bleu), polices, espacements |
+| `src/ui/icons.rs` | Les icônes de l'interface et leurs fichiers SVG |
 | `src/ui/widgets.rs` | Composants : lignes de liste, mot de passe coloré, jauge, boutons |
 | `src/ui/toast.rs` | Notifications qui s'effacent seules |
 | `assets/polices/` | Police Atkinson Hyperlegible et sa licence (OFL) |
+| `assets/icones/` | Icônes Lucide (SVG) et leur licence (ISC) |
 | `src/generator.rs` | Générateur de mots de passe |
 | `src/clipboard.rs`, `src/idle.rs` | Minuteries du presse-papiers et du verrouillage |
 | `src/recent.rs` | Liste des bases récentes |
