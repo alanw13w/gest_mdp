@@ -79,6 +79,10 @@ pub struct Vault {
     /// enregistrées sur disque. Levé par chaque modification réussie,
     /// baissé par `save()`.
     dirty: bool,
+    /// La copie `.bak` de cette séance est-elle faite ? Une séance = cette
+    /// instance, de l'ouverture (ou du déverrouillage) au verrouillage : la
+    /// `.bak` garde la base telle qu'elle était à l'ouverture.
+    session_backup_done: bool,
 }
 
 impl Vault {
@@ -95,7 +99,7 @@ impl Vault {
         let key = DatabaseKey::new().with_password(password);
         let db = Database::parse(&data, key.clone()).map_err(|e| open_error(e, &data))?;
 
-        Ok(Self { path: path.to_owned(), key, db, dirty: false })
+        Ok(Self { path: path.to_owned(), key, db, dirty: false, session_backup_done: false })
     }
 
     /// Crée une nouvelle base vide (KDBX 4, Argon2id) et l'écrit sur disque.
@@ -138,6 +142,7 @@ impl Vault {
             key: DatabaseKey::new().with_password(password),
             db,
             dirty: false,
+            session_backup_done: false,
         };
         vault.save()?;
         Ok(vault)
@@ -145,8 +150,9 @@ impl Vault {
 
     /// Chiffre et réécrit la base sur disque, sans jamais laisser le fichier
     /// d'origine dans un état intermédiaire :
-    ///   1. écriture complète dans `<fichier>.tmp`
-    ///   2. copie de l'ancien fichier en `<fichier>.bak`
+    ///   1. à la première écriture de la séance seulement, copie de l'ancien
+    ///      fichier en `<fichier>.bak` (voir `backup_once`)
+    ///   2. écriture complète dans `<fichier>.tmp`
     ///   3. renommage `.tmp` -> fichier final
     ///
     /// Si le programme plante en 1 ou 2, l'original est intact.
@@ -159,6 +165,7 @@ impl Vault {
         // ce que KeePass et KeePassXC lisent sans problème.
         self.db.upgrade().map_err(|e| VaultError::Encrypt(e.to_string()))?;
 
+        self.backup_once()?;
         self.replace_file(&self.db, false)?;
         self.dirty = false;
         Ok(())
@@ -202,7 +209,7 @@ impl Vault {
 
         let mut converted = self.db.clone();
         converted.config.version = CURRENT_TARGET_DATABASE_VERSION;
-        if let Err(e) = self.replace_file(&converted, true) {
+        if let Err(e) = self.backup_once().and_then(|()| self.replace_file(&converted, true)) {
             // L'original n'a pas été touché : sa copie ne sert à rien, et la
             // garder en ajouterait une nouvelle à chaque essai.
             let _ = fs::remove_file(&backup);
@@ -219,12 +226,24 @@ impl Vault {
         free_backup_path(&self.path)
     }
 
+    /// Copie le fichier actuel en `.bak`, une seule fois par séance : les
+    /// enregistrements suivants (un par modification) n'y touchent plus, et
+    /// la `.bak` reste la base telle qu'elle était à l'ouverture. Si la copie
+    /// échoue, elle sera retentée au prochain enregistrement.
+    fn backup_once(&mut self) -> Result<(), VaultError> {
+        if self.path.exists() && !self.session_backup_done {
+            fs::copy(&self.path, with_suffix(&self.path, ".bak"))?;
+            self.session_backup_done = true;
+        }
+        Ok(())
+    }
+
     /// Écrit `db` à la place du fichier, sans jamais laisser le fichier
-    /// d'origine dans un état intermédiaire (voir `save`). Avec `check`, le
-    /// fichier écrit est relu et comparé à `db` avant de remplacer l'original.
+    /// d'origine dans un état intermédiaire : `.tmp` puis renommage (la
+    /// `.bak` est faite avant, par `backup_once`). Avec `check`, le fichier
+    /// écrit est relu et comparé à `db` avant de remplacer l'original.
     fn replace_file(&self, db: &Database, check: bool) -> Result<(), VaultError> {
         let tmp = with_suffix(&self.path, ".tmp");
-        let bak = with_suffix(&self.path, ".bak");
 
         let mut written = self.write_to(db, &tmp);
         if check && written.is_ok() {
@@ -233,9 +252,6 @@ impl Vault {
         if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
             return Err(e);
-        }
-        if self.path.exists() {
-            fs::copy(&self.path, &bak)?;
         }
         fs::rename(&tmp, &self.path)?;
         Ok(())
@@ -1615,6 +1631,62 @@ ligne 2");
 
         assert_eq!(fs::read(with_suffix(&path, ".bak")).unwrap(), before);
         assert!(!with_suffix(&path, ".tmp").exists());
+    }
+
+    #[test]
+    fn backup_is_made_once_per_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seance.kdbx");
+        let mut vault = create_fast(&path);
+        let at_opening = fs::read(&path).unwrap();
+
+        vault.add_group(vault.root_id(), "Un").unwrap();
+        vault.save().unwrap();
+        vault.add_group(vault.root_id(), "Deux").unwrap();
+        vault.save().unwrap();
+        assert_eq!(fs::read(with_suffix(&path, ".bak")).unwrap(), at_opening, "état à l'ouverture");
+
+        // Nouvelle séance (déverrouillage) : la .bak prend l'état à ce moment.
+        let at_reopening = fs::read(&path).unwrap();
+        let mut vault = Vault::open(&path, PASSWORD).unwrap();
+        vault.add_group(vault.root_id(), "Trois").unwrap();
+        vault.save().unwrap();
+        assert_eq!(fs::read(with_suffix(&path, ".bak")).unwrap(), at_reopening);
+    }
+
+    #[test]
+    fn failed_backup_is_retried_on_next_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seance.kdbx");
+        let mut vault = create_fast(&path);
+        let at_opening = fs::read(&path).unwrap();
+        // Un dossier à la place de la .bak : la copie échoue.
+        fs::create_dir(with_suffix(&path, ".bak")).unwrap();
+
+        vault.add_group(vault.root_id(), "Un").unwrap();
+        assert!(vault.save().is_err());
+        assert!(vault.is_dirty());
+        assert_eq!(fs::read(&path).unwrap(), at_opening, "original intact");
+
+        fs::remove_dir(with_suffix(&path, ".bak")).unwrap();
+        vault.save().unwrap();
+        assert_eq!(fs::read(with_suffix(&path, ".bak")).unwrap(), at_opening);
+    }
+
+    /// Mesure : durée d'un enregistrement avec les VRAIS réglages Argon2
+    /// (l'interface se fige ce temps-là après chaque modification). Lancer avec :
+    ///   cargo test --release -- --ignored --nocapture save_duration
+    #[test]
+    #[ignore]
+    fn save_duration_with_real_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Vault::create(&dir.path().join("mesure.kdbx"), "test").unwrap();
+        for i in 1..=3 {
+            vault.add_group(vault.root_id(), &format!("Groupe {i}")).unwrap();
+            let start = std::time::Instant::now();
+            vault.save().unwrap();
+            println!("enregistrement {i} : {:?}", start.elapsed());
+        }
     }
 
     /// Vérification manuelle dans l'autre sens : crée `target/verif_keepassxc.kdbx`
