@@ -148,7 +148,7 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> Dia
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            // Rouge plein pour confirmer une suppression, laiton sinon.
+            // Rouge plein pour confirmer une suppression, violet sinon.
             let destructive = matches!(dialog, Dialog::DeleteEntry { .. } | Dialog::DeleteGroup { .. } | Dialog::EmptyRecycleBin);
             let confirm_button = if destructive {
                 super::widgets::danger_filled_button(ui, confirm_label)

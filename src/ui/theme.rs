@@ -1,7 +1,8 @@
 //! Identité visuelle de Gest MDP : couleurs, polices, espacements.
 //!
-//! Direction : « coffre-fort ». Ardoise bleu-vert et laiton, plutôt que le
-//! bleu que reprennent presque tous les gestionnaires de mots de passe.
+//! Direction (version 1.2) : noir, violet et bleu. Fond noir pur, violet
+//! pour l'action principale et la sélection, bleu pour les actions
+//! secondaires (copier, afficher) ; rouge pour supprimer, ambre pour avertir.
 //! Police : Atkinson Hyperlegible, dessinée par le Braille Institute pour
 //! qu'aucun caractère ne soit confondu avec un autre (0/O, 1/l/I) — utile
 //! quand on lit des mots de passe, qui n'ont pas de sens.
@@ -34,46 +35,51 @@ pub struct Palette {
     pub text: Color32,
     /// Texte secondaire (libellés, chemins, dates).
     pub muted: Color32,
-    /// Laiton : action principale, sélection, chiffres d'un mot de passe.
+    /// Violet : action principale, sélection, chiffres d'un mot de passe.
     pub accent: Color32,
     /// Texte posé sur l'accent (bouton principal).
     pub on_accent: Color32,
-    /// Fond teinté de laiton : élément sélectionné.
+    /// Fond teinté de violet : élément sélectionné.
     pub accent_soft: Color32,
-    /// Bleu-vert : liens, symboles d'un mot de passe.
-    pub cyan: Color32,
+    /// Bleu : actions secondaires (copier, afficher), groupe sélectionné,
+    /// liens, symboles d'un mot de passe, jauge « fort ».
+    pub secondary: Color32,
+    /// Ambre : avertissement, jauge « moyen ».
+    pub warning: Color32,
     pub danger: Color32,
 }
 
 pub const DARK: Palette = Palette {
-    base: Color32::from_rgb(0x17, 0x24, 0x26),
-    sidebar: Color32::from_rgb(0x13, 0x20, 0x22),
-    surface: Color32::from_rgb(0x1F, 0x31, 0x34),
-    hover: Color32::from_rgb(0x27, 0x3C, 0x3F),
-    raised: Color32::from_rgb(0x21, 0x35, 0x38),
-    border: Color32::from_rgb(0x31, 0x49, 0x4C),
-    text: Color32::from_rgb(0xE6, 0xEE, 0xEC),
-    muted: Color32::from_rgb(0x93, 0xA9, 0xA6),
-    accent: Color32::from_rgb(0xD9, 0xAE, 0x52),
-    on_accent: Color32::from_rgb(0x1B, 0x14, 0x06),
-    accent_soft: Color32::from_rgb(0x47, 0x46, 0x31),
-    cyan: Color32::from_rgb(0x6F, 0xC3, 0xC8),
+    base: Color32::from_rgb(0x00, 0x00, 0x00),
+    sidebar: Color32::from_rgb(0x00, 0x00, 0x00),
+    surface: Color32::from_rgb(0x12, 0x12, 0x14),
+    hover: Color32::from_rgb(0x1E, 0x1E, 0x22),
+    raised: Color32::from_rgb(0x18, 0x18, 0x1B),
+    border: Color32::from_rgb(0x26, 0x26, 0x2B),
+    text: Color32::from_rgb(0xED, 0xED, 0xEF),
+    muted: Color32::from_rgb(0xA1, 0xA1, 0xAA),
+    accent: Color32::from_rgb(0x9B, 0x7B, 0xF7),
+    on_accent: Color32::from_rgb(0x14, 0x08, 0x2E),
+    accent_soft: Color32::from_rgb(0x2A, 0x21, 0x42),
+    secondary: Color32::from_rgb(0x60, 0xA5, 0xFA),
+    warning: Color32::from_rgb(0xF2, 0xA9, 0x3B),
     danger: Color32::from_rgb(0xE5, 0x86, 0x76),
 };
 
 pub const LIGHT: Palette = Palette {
-    base: Color32::from_rgb(0xF3, 0xF6, 0xF5),
-    sidebar: Color32::from_rgb(0xE8, 0xEE, 0xED),
+    base: Color32::from_rgb(0xF5, 0xF5, 0xF7),
+    sidebar: Color32::from_rgb(0xED, 0xED, 0xF0),
     surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    hover: Color32::from_rgb(0xE3, 0xEA, 0xE9),
+    hover: Color32::from_rgb(0xE7, 0xE7, 0xEB),
     raised: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    border: Color32::from_rgb(0xC6, 0xD3, 0xD1),
-    text: Color32::from_rgb(0x13, 0x23, 0x25),
-    muted: Color32::from_rgb(0x4F, 0x66, 0x64),
-    accent: Color32::from_rgb(0x83, 0x5C, 0x0D),
+    border: Color32::from_rgb(0xD4, 0xD4, 0xDA),
+    text: Color32::from_rgb(0x18, 0x18, 0x1B),
+    muted: Color32::from_rgb(0x52, 0x52, 0x5B),
+    accent: Color32::from_rgb(0x6D, 0x4A, 0xD6),
     on_accent: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    accent_soft: Color32::from_rgb(0xE6, 0xDD, 0xC6),
-    cyan: Color32::from_rgb(0x1F, 0x6E, 0x74),
+    accent_soft: Color32::from_rgb(0xE6, 0xDF, 0xFB),
+    secondary: Color32::from_rgb(0x1D, 0x5F, 0xC4),
+    warning: Color32::from_rgb(0x9A, 0x5B, 0x00),
     danger: Color32::from_rgb(0xB2, 0x40, 0x2F),
 };
 
@@ -159,8 +165,8 @@ fn visuals(theme: Theme, p: &Palette) -> Visuals {
     v.extreme_bg_color = p.surface;
     v.text_edit_bg_color = Some(p.surface);
     v.faint_bg_color = p.hover;
-    v.hyperlink_color = p.cyan;
-    v.warn_fg_color = p.accent;
+    v.hyperlink_color = p.secondary;
+    v.warn_fg_color = p.warning;
     v.error_fg_color = p.danger;
     v.selection.bg_fill = p.accent_soft;
     v.selection.stroke = Stroke::new(1.0, p.text);
@@ -230,8 +236,9 @@ mod tests {
             for (what, fg, min) in [
                 ("texte", p.text, 7.0),
                 ("texte discret", p.muted, 4.5),
-                ("laiton", p.accent, 4.5),
-                ("bleu-vert", p.cyan, 4.5),
+                ("primaire", p.accent, 4.5),
+                ("secondaire", p.secondary, 4.5),
+                ("avertissement", p.warning, 4.5),
                 ("danger", p.danger, 4.5),
             ] {
                 for (bg_name, bg) in
@@ -249,6 +256,15 @@ mod tests {
             let c = contrast(p.on_accent, p.accent);
             assert!(c >= 4.5, "thème {name} : texte du bouton principal = {c:.2}");
         }
+    }
+
+    #[test]
+    fn dark_theme_is_black_violet_blue() {
+        assert_eq!(DARK.base, Color32::from_rgb(0x00, 0x00, 0x00));
+        assert_eq!(DARK.sidebar, Color32::from_rgb(0x00, 0x00, 0x00));
+        assert_eq!(DARK.accent, Color32::from_rgb(0x9B, 0x7B, 0xF7));
+        assert_eq!(DARK.secondary, Color32::from_rgb(0x60, 0xA5, 0xFA));
+        assert_eq!(DARK.danger, Color32::from_rgb(0xE5, 0x86, 0x76));
     }
 
     #[test]

@@ -487,7 +487,7 @@ fn shortcuts_window(ui: &mut egui::Ui, open: &mut bool) {
         });
 }
 
-/// Barre du haut : nom de la base (et point laiton si modifiée), recherche
+/// Barre du haut : nom de la base (et point violet si modifiée), recherche
 /// au centre, actions à droite, menu ☰ pour le reste.
 fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Option<VaultAction> {
     let p = theme::palette(ui);

@@ -12,7 +12,7 @@ use eframe::egui::{
 use super::theme::{self, Palette};
 
 // ---------------------------------------------------------------------------
-// Mot de passe coloré : lettres normales, chiffres en laiton, symboles en
+// Mot de passe coloré : lettres normales, chiffres en violet, symboles en
 // bleu-vert. On voit d'un coup d'œil « 0 » (chiffre) contre « O » (lettre).
 // ---------------------------------------------------------------------------
 
@@ -40,7 +40,7 @@ pub fn password_job(password: &str, font: FontId, p: &Palette) -> LayoutJob {
         let color = match char_kind(c) {
             CharKind::Letter => p.text,
             CharKind::Digit => p.accent,
-            CharKind::Symbol => p.cyan,
+            CharKind::Symbol => p.secondary,
         };
         let mut buf = [0u8; 4];
         job.append(c.encode_utf8(&mut buf), 0.0, TextFormat::simple(font.clone(), color));
@@ -122,7 +122,7 @@ pub fn tile(ui: &mut egui::Ui, title: &str, size: f32) {
 // Lignes de liste
 // ---------------------------------------------------------------------------
 
-/// Fond d'une ligne : laiton léger si sélectionnée, teinte au survol.
+/// Fond d'une ligne : violet léger si sélectionnée, teinte au survol.
 fn paint_row(ui: &egui::Ui, rect: Rect, response: &Response, selected: bool) {
     let p = theme::palette(ui);
     let fill = if selected {
@@ -134,7 +134,7 @@ fn paint_row(ui: &egui::Ui, rect: Rect, response: &Response, selected: bool) {
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     if selected {
-        // Petit trait de laiton à gauche : la sélection se voit même de loin.
+        // Petit trait violet à gauche : la sélection se voit même de loin.
         let bar = Rect::from_min_size(rect.left_top() + vec2(0.0, 8.0), vec2(3.0, rect.height() - 16.0));
         ui.painter().rect_filled(bar, CornerRadius::same(2), p.accent);
     }
@@ -257,7 +257,7 @@ pub fn app_logo(ui: &mut egui::Ui, size: f32) {
 // Boutons
 // ---------------------------------------------------------------------------
 
-/// Bouton de l'action principale (laiton plein).
+/// Bouton de l'action principale (violet plein).
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
     let p = theme::palette(ui);
     ui.add(
@@ -299,9 +299,9 @@ pub fn strength_meter(ui: &mut egui::Ui, bits: f64) {
     let label = crate::generator::strength_label(bits);
     let (filled, color) = match label {
         "faible" => (1, p.danger),
-        "moyen" => (2, p.accent),
-        "fort" => (3, p.cyan),
-        _ => (4, p.cyan),
+        "moyen" => (2, p.warning),
+        "fort" => (3, p.secondary),
+        _ => (4, p.secondary),
     };
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(120.0, 6.0), Sense::hover());
@@ -318,7 +318,7 @@ pub fn strength_meter(ui: &mut egui::Ui, bits: f64) {
 }
 
 /// Petite action écrite, sans cadre (« Copier », « Afficher »…) : le texte
-/// devient laiton au survol.
+/// devient violet au survol.
 pub fn text_action(ui: &mut egui::Ui, text: &str, tooltip: &str) -> Response {
     let p = theme::palette(ui);
     let id = ui.next_auto_id();
@@ -361,7 +361,7 @@ mod tests {
         let job = password_job("a1#", FontId::monospace(14.0), &DARK);
         assert_eq!(job.text, "a1#");
         let colors: Vec<Color32> = job.sections.iter().map(|s| s.format.color).collect();
-        assert_eq!(colors, [DARK.text, DARK.accent, DARK.cyan]);
+        assert_eq!(colors, [DARK.text, DARK.accent, DARK.secondary]);
     }
 
     #[test]
