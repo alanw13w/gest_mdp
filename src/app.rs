@@ -17,7 +17,7 @@ use crate::idle::{self, IdleTimer};
 use crate::recent::RecentFiles;
 use crate::ui::entry_editor::EditTarget;
 use crate::ui::vault_view::{VaultAction, VaultViewState};
-use crate::ui::toast::Toasts;
+use crate::ui::toast::{ToastKind, Toasts};
 use crate::ui::unsaved::{self, PendingExit};
 use crate::ui::{self, unlock::UnlockAction};
 use crate::vault::{Deletion, Vault, VaultError};
@@ -123,7 +123,7 @@ impl GestMdpApp {
             return;
         }
         let message = format!(
-            "Verrouillée automatiquement après {} d'inactivité.",
+            "Verrouillée automatiquement après {} d'inactivité",
             idle::format_duration(self.idle.timeout())
         );
         if self.has_unsaved_changes() {
@@ -131,13 +131,13 @@ impl GestMdpApp {
             self.idle.touch(now); // ne pas reposer la question à chaque image
         } else {
             self.lock();
-            self.notify(message);
+            self.notify(message, ToastKind::Info);
         }
     }
 
     /// Affiche une notification brève.
-    fn notify(&mut self, text: impl Into<String>) {
-        self.toasts.show(text, Instant::now());
+    fn notify(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toasts.show(text, kind, Instant::now());
     }
 
     /// Base modifiée, OU entrée tapée dans l'éditeur mais pas validée :
@@ -171,7 +171,7 @@ impl GestMdpApp {
         if let Some(secret) = self.clipboard.take_due(now)
             && matches!(clipboard::clear_if_unchanged(&secret), Ok(true))
         {
-            self.notify("Presse-papiers effacé.");
+            self.notify("Presse-papiers effacé", ToastKind::Info);
         }
         if let Some(remaining) = self.clipboard.remaining(now) {
             ctx.request_repaint_after(remaining);
@@ -321,23 +321,20 @@ impl GestMdpApp {
         match action {
             VaultAction::Save => {
                 if let Some(vault) = &mut self.vault {
-                    let message = match vault.save() {
-                        Ok(()) => "Base enregistrée.".to_owned(),
-                        Err(e) => format!("Erreur : {e}."),
-                    };
-                    self.notify(message);
+                    match vault.save() {
+                        Ok(()) => self.notify("Enregistré", ToastKind::Saved),
+                        Err(e) => self.notify(format!("Erreur : {e}"), ToastKind::Error),
+                    }
                 }
             }
             VaultAction::ConvertToKdbx4 => {
                 if let Some(vault) = &mut self.vault {
-                    let message = match vault.convert_to_kdbx4() {
-                        Ok(backup) => format!(
-                            "Base convertie en KDBX 4 et enregistrée. Original conservé : « {} ».",
-                            backup.file_name().unwrap_or_default().to_string_lossy()
-                        ),
-                        Err(e) => format!("Conversion annulée : {e}."),
+                    let result = vault.convert_to_kdbx4();
+                    let (text, kind) = match &result {
+                        Ok(backup) => conversion_toast(Ok(&backup.file_name().unwrap_or_default().to_string_lossy())),
+                        Err(e) => conversion_toast(Err(e.to_string())),
                     };
-                    self.notify(message);
+                    self.notify(text, kind);
                 }
             }
             VaultAction::Lock => {
@@ -348,37 +345,34 @@ impl GestMdpApp {
                 }
             }
             VaultAction::CopyToClipboard(secret) => {
-                let message = match clipboard::copy(&secret) {
+                match clipboard::copy(&secret) {
                     Ok(()) => {
                         self.clipboard.start(secret, Instant::now());
-                        format!("Copié dans le presse-papiers (effacé dans {} s).", CLEAR_AFTER.as_secs())
+                        self.notify(format!("Copié — effacé dans {} s", CLEAR_AFTER.as_secs()), ToastKind::Info);
                     }
-                    Err(e) => format!("Erreur : {e:#}"),
-                };
-                self.notify(message);
+                    Err(e) => self.notify(format!("Erreur : {e:#}"), ToastKind::Error),
+                }
             }
             // Toutes les autres actions modifient la base.
             edit => {
                 let (Some(vault), Screen::Unlocked(state)) = (&mut self.vault, &mut self.screen) else {
                     return;
                 };
-                let message = match apply_edit(vault, state, edit) {
-                    Ok(message) => match save_after_edit(vault) {
-                        SaveOutcome::Unchanged => message,
-                        SaveOutcome::Saved => format!("{message} Base enregistrée."),
-                        SaveOutcome::NeedsConversion => {
+                let (message, kind) = match apply_edit(vault, state, edit) {
+                    Ok(message) => {
+                        let outcome = save_after_edit(vault);
+                        if outcome == SaveOutcome::NeedsConversion {
                             state.offer_conversion_once(vault);
-                            format!("{message} Pas encore enregistrée : la base doit d'abord être convertie en KDBX 4.")
                         }
-                        SaveOutcome::Failed(e) => format!("{message} Impossible d'enregistrer : {e}."),
-                    },
-                    Err(e) => format!("Erreur : {e}."),
+                        edit_toast(&message, outcome)
+                    }
+                    Err(e) => (format!("Erreur : {e}"), ToastKind::Error),
                 };
                 // Une suppression peut faire disparaître un sous-groupe ou une
                 // entrée encore sélectionnés : on ne garde pas de sélection orpheline.
                 let db = vault.db();
                 state.forget_missing(|g| db.group(g).is_some(), |e| db.entry(e).is_some());
-                self.notify(message);
+                self.notify(message, kind);
             }
         }
     }
@@ -396,6 +390,30 @@ enum SaveOutcome {
     /// L'écriture a échoué ; la modification reste en mémoire (base marquée
     /// modifiée, la question « Enregistrer ? » protège encore).
     Failed(String),
+}
+
+/// Notification après une modification : son texte (le message de la
+/// modification, plus la raison si la base n'est pas enregistrée) et sa
+/// nature. Une modification enregistrée garde un message court : la coche
+/// de la notification dit « enregistré ».
+fn edit_toast(message: &str, outcome: SaveOutcome) -> (String, ToastKind) {
+    match outcome {
+        SaveOutcome::Unchanged => (message.to_owned(), ToastKind::Info),
+        SaveOutcome::Saved => (message.to_owned(), ToastKind::Saved),
+        SaveOutcome::NeedsConversion => {
+            (format!("{message} — non enregistrée : convertir d'abord en KDBX 4"), ToastKind::Warning)
+        }
+        SaveOutcome::Failed(e) => (format!("{message} — non enregistrée : {e}"), ToastKind::Error),
+    }
+}
+
+/// Notification après une conversion en KDBX 4 : nom de l'original
+/// conservé, ou raison de l'échec.
+fn conversion_toast(result: Result<&str, String>) -> (String, ToastKind) {
+    match result {
+        Ok(backup_name) => (format!("Convertie en KDBX 4 — original : « {backup_name} »"), ToastKind::Saved),
+        Err(e) => (format!("Conversion annulée : {e}"), ToastKind::Error),
+    }
 }
 
 /// Enregistre la base juste après une modification, dans le fil de
@@ -432,8 +450,8 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
     let gone = |d: Deletion, feminine: bool| {
         let e = if feminine { "e" } else { "" };
         match d {
-            Deletion::MovedToRecycleBin => format!("déplacé{e} dans la corbeille."),
-            Deletion::Permanent => format!("supprimé{e} définitivement."),
+            Deletion::MovedToRecycleBin => format!("déplacé{e} dans la corbeille"),
+            Deletion::Permanent => format!("supprimé{e} définitivement"),
         }
     };
 
@@ -441,21 +459,21 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
         VaultAction::SaveEntry(EditTarget::New(group), fields) => {
             let id = vault.add_entry(group, &fields)?;
             state.entry_saved(id);
-            "Entrée ajoutée.".to_owned()
+            "Entrée ajoutée".to_owned()
         }
         VaultAction::SaveEntry(EditTarget::Existing(id), fields) => {
             let changed = vault.update_entry(id, &fields)?;
             state.entry_saved(id);
-            if changed { "Entrée modifiée." } else { "Aucune modification." }.to_owned()
+            if changed { "Entrée modifiée" } else { "Aucune modification" }.to_owned()
         }
         VaultAction::RestoreVersion { id, fields, date } => {
             // Comme une modification : la version actuelle part dans l'historique.
             let changed = vault.update_entry(id, &fields)?;
             state.entry_saved(id);
             if changed {
-                format!("Version du {date} restaurée.")
+                format!("Version du {date} restaurée")
             } else {
-                "Cette version est identique à l'entrée actuelle.".to_owned()
+                "Version identique à l'entrée actuelle".to_owned()
             }
         }
         VaultAction::DeleteEntry(id) => {
@@ -466,11 +484,11 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
         VaultAction::AddGroup { parent, name } => {
             let id = vault.add_group(parent, &name)?;
             state.select_group(id);
-            format!("Groupe « {name} » créé.")
+            format!("Groupe « {name} » créé")
         }
         VaultAction::RenameGroup { id, name } => {
             vault.rename_group(id, &name)?;
-            format!("Groupe renommé en « {name} ».")
+            format!("Groupe renommé en « {name} »")
         }
         VaultAction::DeleteGroup(id) => {
             let deletion = vault.delete_group(id)?;
@@ -479,7 +497,7 @@ fn apply_edit(vault: &mut Vault, state: &mut VaultViewState, action: VaultAction
         }
         VaultAction::EmptyRecycleBin => {
             let count = vault.empty_recycle_bin();
-            format!("Corbeille vidée ({count} élément(s) effacé(s)).")
+            format!("Corbeille vidée ({count} élément(s) effacé(s))")
         }
         VaultAction::Save | VaultAction::ConvertToKdbx4 | VaultAction::Lock | VaultAction::CopyToClipboard(_) => {
             unreachable!("traitées par handle_vault")
@@ -612,6 +630,41 @@ fn load_theme(storage: &dyn eframe::Storage) -> Option<egui::ThemePreference> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::toast::ToastKind;
+
+    #[test]
+    fn saved_edit_toast_is_short() {
+        assert_eq!(edit_toast("Entrée ajoutée", SaveOutcome::Saved), ("Entrée ajoutée".to_owned(), ToastKind::Saved));
+    }
+
+    #[test]
+    fn conversion_needed_toast_is_a_warning() {
+        let (text, kind) = edit_toast("Groupe « A » créé", SaveOutcome::NeedsConversion);
+        assert_eq!(kind, ToastKind::Warning);
+        assert!(text.contains("non enregistrée") && text.contains("KDBX 4"), "{text}");
+    }
+
+    #[test]
+    fn failed_save_toast_is_an_error_with_its_reason() {
+        let (text, kind) = edit_toast("Entrée modifiée", SaveOutcome::Failed("disque plein".into()));
+        assert_eq!((text.as_str(), kind), ("Entrée modifiée — non enregistrée : disque plein", ToastKind::Error));
+    }
+
+    #[test]
+    fn unchanged_toast_is_info() {
+        assert_eq!(edit_toast("Aucune modification", SaveOutcome::Unchanged), ("Aucune modification".to_owned(), ToastKind::Info));
+    }
+
+    /// « Conversion annulée : … » ne commence pas par « Erreur » : avant la
+    /// 1.2.0 il passait pour une simple information.
+    #[test]
+    fn failed_conversion_is_an_error_toast() {
+        let (text, kind) = conversion_toast(Err("relecture différente".to_owned()));
+        assert_eq!((text.as_str(), kind), ("Conversion annulée : relecture différente", ToastKind::Error));
+        let (text, kind) = conversion_toast(Ok("base (KDBX 3).kdbx"));
+        assert_eq!(kind, ToastKind::Saved);
+        assert!(text.contains("KDBX 4") && text.contains("base (KDBX 3).kdbx"), "{text}");
+    }
 
     use crate::ui::entry_editor::EntryEditor;
     use eframe::Storage as _;
@@ -696,7 +749,7 @@ mod tests {
 
         let action = VaultAction::RestoreVersion { id, fields: old.fields, date: "01.12.2026 à 09:00".into() };
         let message = apply_edit(&mut vault, &mut state, action).unwrap();
-        assert_eq!(message, "Version du 01.12.2026 à 09:00 restaurée.");
+        assert_eq!(message, "Version du 01.12.2026 à 09:00 restaurée");
         assert_eq!(vault.entry_details(id).unwrap().password.as_str(), "1234");
 
         let passwords: Vec<String> = vault.entry_history(id).iter().map(|v| v.fields.password.to_string()).collect();
@@ -713,7 +766,7 @@ mod tests {
 
         let action = VaultAction::RestoreVersion { id, fields: same, date: "hier".into() };
         let message = apply_edit(&mut vault, &mut VaultViewState::default(), action).unwrap();
-        assert_eq!(message, "Cette version est identique à l'entrée actuelle.");
+        assert_eq!(message, "Version identique à l'entrée actuelle");
         assert!(vault.entry_history(id).is_empty());
         assert!(!vault.is_dirty());
     }

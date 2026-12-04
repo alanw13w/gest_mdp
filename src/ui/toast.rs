@@ -4,8 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, RichText};
+use eframe::egui;
 
+use super::icons::Icon;
 use super::theme;
 
 /// Durée d'affichage d'une information, et d'une erreur (plus longue : il
@@ -13,9 +14,34 @@ use super::theme;
 pub const INFO_DURATION: Duration = Duration::from_secs(4);
 pub const ERROR_DURATION: Duration = Duration::from_secs(8);
 
+/// Nature d'une notification : elle choisit l'icône, la couleur et la
+/// durée d'affichage. Donnée par l'appelant, jamais devinée d'après le texte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    /// Information neutre (copié, rien n'a changé…).
+    Info,
+    /// La modification est écrite sur le disque.
+    Saved,
+    /// À lire : quelque chose reste à faire (ex. base à convertir).
+    Warning,
+    /// Échec.
+    Error,
+}
+
+impl ToastKind {
+    /// Les avertissements et les erreurs restent plus longtemps : il faut le
+    /// temps de les lire.
+    fn duration(self) -> Duration {
+        match self {
+            ToastKind::Info | ToastKind::Saved => INFO_DURATION,
+            ToastKind::Warning | ToastKind::Error => ERROR_DURATION,
+        }
+    }
+}
+
 pub struct Toast {
     pub text: String,
-    pub is_error: bool,
+    pub kind: ToastKind,
     shown_at: Instant,
 }
 
@@ -25,34 +51,23 @@ pub struct Toasts {
     current: Option<Toast>,
 }
 
-/// Un message d'erreur se reconnaît à son début.
-fn looks_like_error(text: &str) -> bool {
-    text.starts_with("Erreur") || text.starts_with("Impossible")
-}
-
 impl Toasts {
-    pub fn show(&mut self, text: impl Into<String>, now: Instant) {
-        let text = text.into();
-        let is_error = looks_like_error(&text);
-        self.current = Some(Toast { text, is_error, shown_at: now });
+    pub fn show(&mut self, text: impl Into<String>, kind: ToastKind, now: Instant) {
+        self.current = Some(Toast { text: text.into(), kind, shown_at: now });
     }
 
     pub fn dismiss(&mut self) {
         self.current = None;
     }
 
-    fn duration(toast: &Toast) -> Duration {
-        if toast.is_error { ERROR_DURATION } else { INFO_DURATION }
-    }
-
     /// La notification à afficher maintenant, s'il y en a une.
     pub fn visible(&self, now: Instant) -> Option<&Toast> {
-        self.current.as_ref().filter(|t| now.duration_since(t.shown_at) < Self::duration(t))
+        self.current.as_ref().filter(|t| now.duration_since(t.shown_at) < t.kind.duration())
     }
 
     /// Temps avant sa disparition (pour réveiller l'interface à temps).
     pub fn remaining(&self, now: Instant) -> Option<Duration> {
-        self.visible(now).map(|t| Self::duration(t).saturating_sub(now.duration_since(t.shown_at)))
+        self.visible(now).map(|t| t.kind.duration().saturating_sub(now.duration_since(t.shown_at)))
     }
 }
 
@@ -71,7 +86,12 @@ pub fn show(ctx: &egui::Context, toasts: &mut Toasts) {
         .interactable(true)
         .show(ctx, |ui| {
             let p = theme::palette(ui);
-            let accent = if toast.is_error { p.danger } else { p.accent };
+            let (icon, color) = match toast.kind {
+                ToastKind::Info => (Icon::Info, p.muted),
+                ToastKind::Saved => (Icon::Check, p.secondary),
+                ToastKind::Warning => (Icon::Warning, p.warning),
+                ToastKind::Error => (Icon::Error, p.danger),
+            };
             let response = egui::Frame::new()
                 .fill(p.raised)
                 .stroke(egui::Stroke::new(1.0, p.border))
@@ -80,7 +100,7 @@ pub fn show(ctx: &egui::Context, toasts: &mut Toasts) {
                 .shadow(ui.visuals().popup_shadow)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("●").color(accent));
+                        super::widgets::icon(ui, icon, color);
                         ui.label(&toast.text);
                     });
                 })
@@ -101,33 +121,32 @@ mod tests {
     fn info_disappears_after_its_duration() {
         let mut toasts = Toasts::default();
         let t0 = Instant::now();
-        toasts.show("Entrée ajoutée.", t0);
+        toasts.show("Entrée ajoutée", ToastKind::Saved, t0);
         let toast = toasts.visible(t0).unwrap();
-        assert!(!toast.is_error);
+        assert_eq!(toast.kind, ToastKind::Saved);
         assert_eq!(toasts.remaining(t0), Some(INFO_DURATION));
         assert!(toasts.visible(t0 + INFO_DURATION - Duration::from_millis(1)).is_some());
         assert!(toasts.visible(t0 + INFO_DURATION).is_none());
     }
 
     #[test]
-    fn errors_stay_longer() {
-        let mut toasts = Toasts::default();
-        let t0 = Instant::now();
-        toasts.show("Erreur : base au format KDBX3.1.", t0);
-        assert!(toasts.visible(t0).unwrap().is_error);
-        assert!(toasts.visible(t0 + INFO_DURATION).is_some());
-        assert!(toasts.visible(t0 + ERROR_DURATION).is_none());
-
-        toasts.show("Impossible d'enregistrer", t0);
-        assert!(toasts.visible(t0).unwrap().is_error);
+    fn errors_and_warnings_stay_longer() {
+        for kind in [ToastKind::Error, ToastKind::Warning] {
+            let mut toasts = Toasts::default();
+            let t0 = Instant::now();
+            toasts.show("Conversion annulée : écart", kind, t0);
+            assert_eq!(toasts.visible(t0).unwrap().kind, kind);
+            assert!(toasts.visible(t0 + INFO_DURATION).is_some(), "{kind:?}");
+            assert!(toasts.visible(t0 + ERROR_DURATION).is_none(), "{kind:?}");
+        }
     }
 
     #[test]
     fn newest_message_replaces_the_previous_one_and_can_be_dismissed() {
         let mut toasts = Toasts::default();
         let t0 = Instant::now();
-        toasts.show("Premier", t0);
-        toasts.show("Second", t0 + Duration::from_secs(1));
+        toasts.show("Premier", ToastKind::Info, t0);
+        toasts.show("Second", ToastKind::Info, t0 + Duration::from_secs(1));
         assert_eq!(toasts.visible(t0 + Duration::from_secs(1)).unwrap().text, "Second");
         toasts.dismiss();
         assert!(toasts.visible(t0 + Duration::from_secs(1)).is_none());
