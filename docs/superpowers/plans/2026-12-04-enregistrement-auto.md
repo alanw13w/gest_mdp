@@ -29,7 +29,7 @@
 
 ---
 
-### Tâche 1 : `.bak` une fois par séance (`vault.rs`) + mesure de durée
+### Task 1: `.bak` une fois par séance (`vault.rs`) + mesure de durée
 
 **Files :**
 - Modify : `src/vault.rs` (struct `Vault` l.70-82, `open` l.98, `create_with_kdf` l.136-141, `replace_file` l.225-242, tests)
@@ -99,7 +99,7 @@ Attention : `create_fast` enregistre déjà une fois à la création (sans `.bak
 
 ---
 
-### Tâche 2 : enregistrer après chaque modification (`app.rs`, `vault_view.rs`)
+### Task 2: enregistrer après chaque modification (`app.rs`, `vault_view.rs`)
 
 **Files :**
 - Modify : `src/app.rs` (branche `edit =>` de `handle_vault` l.360-374, nouvelle fonction, tests)
@@ -201,7 +201,7 @@ fn conversion_is_offered_only_once() {
 
 ---
 
-### Tâche 3 : documentation et version 1.1.0
+### Task 3: documentation et version 1.1.0
 
 **Files :**
 - Modify : `Cargo.toml` (version), `CHANGELOG.md`, `README.md`, `ETAPES_DEVELOPPEMENT.txt`
