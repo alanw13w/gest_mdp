@@ -219,9 +219,15 @@ cargo test -- --ignored --nocapture modify_keepassxc4
   réglages de chiffrement plus lourds).
 - Une base KDBX 3 n'est pas enregistrée automatiquement tant qu'elle n'a
   pas été convertie en KDBX 4 (proposé à la première modification).
-- Avec une entrée en cours d'édition ou un enregistrement raté, le
-  verrouillage automatique pose la question « Enregistrer ? » au lieu de
-  verrouiller : la base reste ouverte tant qu'on n'a pas répondu.
+- Avec une entrée en cours d'édition, un enregistrement raté ou une base
+  KDBX 3 pas encore convertie, le verrouillage automatique pose la question
+  « Enregistrer ? » au lieu de verrouiller : la base reste ouverte tant
+  qu'on n'a pas répondu.
+- Gest MDP ne détecte pas qu'un autre programme (KeePassXC, outil de
+  synchronisation) a modifié le fichier pendant qu'il est ouvert : la
+  modification suivante l'écrase. La copie `.bak` gardant l'état à
+  l'ouverture, ce changement extérieur est alors perdu. Ne pas ouvrir la
+  même base dans deux programmes à la fois.
 - L'historique des entrées n'est pas raccourci (KeePassXC le fera à son
   prochain enregistrement).
 - Dans le fichier, l'historique n'est plus rangé par date après une
