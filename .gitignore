@@ -4,3 +4,4 @@
 !tests/donnees/*.kdbx
 # Copies automatiques faites avant chaque enregistrement
 *.kdbx.bak
+.superpowers/
