@@ -363,7 +363,15 @@ impl GestMdpApp {
                     return;
                 };
                 let message = match apply_edit(vault, state, edit) {
-                    Ok(message) => format!("{message} Pensez à enregistrer."),
+                    Ok(message) => match save_after_edit(vault) {
+                        SaveOutcome::Unchanged => message,
+                        SaveOutcome::Saved => format!("{message} Base enregistrée."),
+                        SaveOutcome::NeedsConversion => {
+                            state.offer_conversion_once(vault);
+                            format!("{message} Pas encore enregistrée : la base doit d'abord être convertie en KDBX 4.")
+                        }
+                        SaveOutcome::Failed(e) => format!("{message} Impossible d'enregistrer : {e}."),
+                    },
                     Err(e) => format!("Erreur : {e}."),
                 };
                 // Une suppression peut faire disparaître un sous-groupe ou une
@@ -372,6 +380,36 @@ impl GestMdpApp {
                 state.forget_missing(|g| db.group(g).is_some(), |e| db.entry(e).is_some());
                 self.notify(message);
             }
+        }
+    }
+}
+
+/// Résultat de l'enregistrement automatique qui suit une modification.
+#[derive(Debug, PartialEq)]
+enum SaveOutcome {
+    /// La modification n'a rien changé : rien à écrire.
+    Unchanged,
+    /// Écrite sur disque.
+    Saved,
+    /// Base KDBX 3 : rien n'est écrit avant la conversion en KDBX 4.
+    NeedsConversion,
+    /// L'écriture a échoué ; la modification reste en mémoire (base marquée
+    /// modifiée, la question « Enregistrer ? » protège encore).
+    Failed(String),
+}
+
+/// Enregistre la base juste après une modification, dans le fil de
+/// l'interface (l'enregistrement prend ~0,3 s avec les réglages Argon2 de
+/// Gest MDP).
+fn save_after_edit(vault: &mut Vault) -> SaveOutcome {
+    if !vault.is_dirty() {
+        SaveOutcome::Unchanged
+    } else if vault.old_format().is_some() {
+        SaveOutcome::NeedsConversion
+    } else {
+        match vault.save() {
+            Ok(()) => SaveOutcome::Saved,
+            Err(e) => SaveOutcome::Failed(e.to_string()),
         }
     }
 }
@@ -689,6 +727,58 @@ mod tests {
 
         assert_eq!(save_all(&mut vault, &mut state), Ok(()));
         assert!(!vault.is_dirty());
+    }
+
+    #[test]
+    fn save_after_edit_writes_the_change_to_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let id = vault.add_group(vault.root_id(), "Auto").unwrap();
+
+        assert_eq!(save_after_edit(&mut vault), SaveOutcome::Saved);
+        assert!(!vault.is_dirty());
+        let reopened = Vault::open(vault.path(), "Pa$$w0rd").unwrap();
+        assert_eq!(reopened.group_name(id).as_deref(), Some("Auto"));
+    }
+
+    #[test]
+    fn save_after_edit_writes_nothing_when_nothing_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        let before = std::fs::read(vault.path()).unwrap();
+        let id = vault.search("adobe")[0].entry.id;
+        let same = crate::vault::EntryFields::from(&vault.entry_details(id).unwrap());
+        let action = VaultAction::SaveEntry(EditTarget::Existing(id), same);
+        apply_edit(&mut vault, &mut VaultViewState::default(), action).unwrap();
+
+        assert_eq!(save_after_edit(&mut vault), SaveOutcome::Unchanged);
+        assert_eq!(std::fs::read(vault.path()).unwrap(), before);
+    }
+
+    #[test]
+    fn save_after_edit_reports_a_failed_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = kdbx4_copy(dir.path());
+        // Un dossier à la place du fichier temporaire : l'écriture échoue.
+        std::fs::create_dir(dir.path().join("test.kdbx.tmp")).unwrap();
+        vault.add_group(vault.root_id(), "Bloqué").unwrap();
+
+        assert!(matches!(save_after_edit(&mut vault), SaveOutcome::Failed(_)));
+        assert!(vault.is_dirty(), "la modification reste en mémoire");
+    }
+
+    #[test]
+    fn save_after_edit_does_not_write_a_kdbx3_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ancienne.kdbx");
+        std::fs::copy(fixture(), &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let mut vault = Vault::open(&path, "test").unwrap();
+        vault.add_group(vault.root_id(), "Nouveau").unwrap();
+
+        assert_eq!(save_after_edit(&mut vault), SaveOutcome::NeedsConversion);
+        assert!(vault.is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]

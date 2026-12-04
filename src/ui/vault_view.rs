@@ -46,6 +46,10 @@ pub struct VaultViewState {
     history_version: Option<usize>,
     /// Mot de passe de cette ancienne version affiché en clair ?
     history_password: bool,
+    /// Conversion KDBX 3 -> KDBX 4 déjà proposée après une modification ?
+    /// (Une fois par séance : refusée, elle n'est pas reposée à chaque
+    /// modification ; le bandeau et « Enregistrer » restent là pour convertir.)
+    conversion_offered: bool,
 }
 
 /// Raccourcis clavier de la vue principale.
@@ -197,6 +201,15 @@ impl VaultViewState {
         let backup = vault.conversion_backup_path();
         let backup_name = backup.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.open_dialog(Dialog::ConvertToKdbx4 { format, backup_name });
+    }
+
+    /// Une modification n'a pas pu être enregistrée car la base est en
+    /// KDBX 3 : propose la conversion, la première fois seulement.
+    pub fn offer_conversion_once(&mut self, vault: &Vault) {
+        if !self.conversion_offered {
+            self.conversion_offered = true;
+            self.ask_conversion(vault);
+        }
     }
 
     /// Une base KDBX 3 ne s'enregistre pas telle quelle : « Enregistrer »
@@ -942,6 +955,18 @@ mod tests {
     fn fixture(name: &str) -> Vault {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees").join(name);
         Vault::open(&path, "test").unwrap()
+    }
+
+    #[test]
+    fn conversion_is_offered_only_once() {
+        let vault = fixture("keepassxc.kdbx"); // KDBX 3.1, lecture seule ici
+        let mut state = VaultViewState::default();
+        state.offer_conversion_once(&vault);
+        assert!(matches!(state.dialog, Some(Dialog::ConvertToKdbx4 { .. })));
+
+        state.dialog = None; // l'utilisateur refuse
+        state.offer_conversion_once(&vault);
+        assert!(state.dialog.is_none(), "pas reposée à chaque modification");
     }
 
     #[test]
