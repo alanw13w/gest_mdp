@@ -8,7 +8,7 @@ de bureau qui manipule des données chiffrées. Le code est commenté en
 français et découpé pour être lu. **Ne l'utilisez pas pour vos vrais mots de
 passe** : préférez KeePassXC.
 
-Version actuelle : **1.0.0**. Les changements sont listés dans
+Version actuelle : **1.1.0**. Les changements sont listés dans
 [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Télécharger
