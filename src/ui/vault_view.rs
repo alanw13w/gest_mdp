@@ -884,7 +884,7 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
                                 let restore = widgets::primary_icon_button(
                                     ui,
                                     Icon::Restore,
-                                    "Restaurer cette version : remet ces champs dans l'entrée.                                      La version actuelle est d'abord gardée dans l'historique.",
+                                    RESTORE_TOOLTIP,
                                 );
                                 if restore.clicked() {
                                     let date = version.modified.map_or("date inconnue".to_owned(), format_local);
@@ -958,6 +958,9 @@ fn capitalize(text: &str) -> String {
 
 /// Un champ de la carte, sur une ligne : icône du champ (son nom au
 /// survol), valeur, boutons à droite.
+/// Info-bulle du bouton « Restaurer » d'une ancienne version.
+const RESTORE_TOOLTIP: &str = "Restaurer cette version : remet ces champs dans l'entrée. La version actuelle est d'abord gardée dans l'historique.";
+
 fn field(
     ui: &mut egui::Ui,
     icon: Icon,
@@ -972,7 +975,12 @@ fn field(
         // Boutons d'abord (à droite), la valeur prend la place qui reste.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             buttons(ui);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), value);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                // Une valeur longue (adresse d'un site) passe à la ligne au
+                // lieu de déborder de la carte.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                value(ui);
+            });
         });
     });
 }
@@ -988,6 +996,30 @@ fn format_local(utc: NaiveDateTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_tooltip_has_no_run_of_spaces() {
+        assert!(!RESTORE_TOOLTIP.contains("  "), "{RESTORE_TOOLTIP:?}");
+    }
+
+    /// Une adresse longue reste dans la carte : elle passe à la ligne.
+    #[test]
+    fn long_url_wraps_inside_its_field() {
+        let ctx = egui::Context::default();
+        let url = "https://connexion.exemple.ch/compte/identification/etape-deux?retour=tableau-de-bord&langue=fr";
+        let mut width = 0.0;
+        let mut link = egui::Rect::NOTHING;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            ui.allocate_ui(egui::vec2(220.0, 400.0), |ui| {
+                width = ui.max_rect().right();
+                field(ui, Icon::Url, "Site", |_| {}, |ui| {
+                    link = ui.hyperlink_to(url, url).rect;
+                });
+            });
+        });
+        out.textures_delta.clear();
+        assert!(link.right() <= width + 1.0, "lien {link:?}, bord {width}");
+    }
 
     fn fixture(name: &str) -> Vault {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/donnees").join(name);

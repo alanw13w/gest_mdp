@@ -29,6 +29,16 @@ pub enum ToastKind {
 }
 
 impl ToastKind {
+    /// L'icône qui accompagne ce genre de notification.
+    pub fn icon(self) -> Icon {
+        match self {
+            ToastKind::Info => Icon::Info,
+            ToastKind::Saved => Icon::Check,
+            ToastKind::Warning => Icon::Warning,
+            ToastKind::Error => Icon::Error,
+        }
+    }
+
     /// Les avertissements et les erreurs restent plus longtemps : il faut le
     /// temps de les lire.
     fn duration(self) -> Duration {
@@ -86,11 +96,12 @@ pub fn show(ctx: &egui::Context, toasts: &mut Toasts) {
         .interactable(true)
         .show(ctx, |ui| {
             let p = theme::palette(ui);
-            let (icon, color) = match toast.kind {
-                ToastKind::Info => (Icon::Info, p.muted),
-                ToastKind::Saved => (Icon::Check, p.secondary),
-                ToastKind::Warning => (Icon::Warning, p.warning),
-                ToastKind::Error => (Icon::Error, p.danger),
+            let icon = toast.kind.icon();
+            let color = match toast.kind {
+                ToastKind::Info => p.muted,
+                ToastKind::Saved => p.secondary,
+                ToastKind::Warning => p.warning,
+                ToastKind::Error => p.danger,
             };
             let response = egui::Frame::new()
                 .fill(p.raised)

@@ -313,11 +313,15 @@ pub fn show_hide_button(ui: &mut egui::Ui, shown: bool, what: &str) -> Response 
     }
 }
 
-/// Message d'erreur : icône d'avertissement et texte, en rouge.
+/// Icône d'un message d'erreur : la même que celle des notifications
+/// d'erreur (une icône veut toujours dire la même chose).
+pub const ERROR_LINE_ICON: Icon = Icon::Error;
+
+/// Message d'erreur : icône d'erreur et texte, en rouge.
 pub fn error_line(ui: &mut egui::Ui, text: &str) {
     let p = theme::palette(ui);
     ui.horizontal_wrapped(|ui| {
-        icon(ui, Icon::Warning, p.danger);
+        icon(ui, ERROR_LINE_ICON, p.danger);
         ui.label(RichText::new(text).color(p.danger));
     });
 }
@@ -457,6 +461,35 @@ mod tests {
         frame(vec![button(true)], &mut rect, &mut clicked);
         frame(vec![button(false)], &mut rect, &mut clicked);
         clicked
+    }
+
+    #[test]
+    fn error_line_uses_the_error_toast_icon() {
+        assert_eq!(ERROR_LINE_ICON, crate::ui::toast::ToastKind::Error.icon());
+    }
+
+    /// Un lecteur d'écran annonce le nom de l'action (le bouton n'a pas de mot).
+    #[test]
+    fn icon_buttons_have_an_accessible_name() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        ctx.enable_accesskit();
+        let mut labels = vec![];
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                icon_button(ui, Icon::Lock, "Verrouiller (Ctrl+L)");
+                primary_icon_button(ui, Icon::Plus, "Nouvelle entrée");
+                danger_icon_button(ui, Icon::Trash, "Supprimer");
+                icon_menu(ui, Icon::More, "Menu du groupe", |ui| { ui.label("x"); });
+            });
+            out.textures_delta.clear();
+            if let Some(update) = out.platform_output.accesskit_update.take() {
+                labels = update.nodes.iter().filter_map(|(_, n)| n.label().map(str::to_owned)).collect();
+            }
+        }
+        for name in ["Verrouiller (Ctrl+L)", "Nouvelle entrée", "Supprimer", "Menu du groupe"] {
+            assert!(labels.iter().any(|l| l == name), "{name} absent de {labels:?}");
+        }
     }
 
     #[test]
