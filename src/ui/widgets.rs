@@ -13,7 +13,7 @@ use super::theme::{self, Palette};
 
 // ---------------------------------------------------------------------------
 // Mot de passe coloré : lettres normales, chiffres en violet, symboles en
-// bleu-vert. On voit d'un coup d'œil « 0 » (chiffre) contre « O » (lettre).
+// bleu. On voit d'un coup d'œil « 0 » (chiffre) contre « O » (lettre).
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

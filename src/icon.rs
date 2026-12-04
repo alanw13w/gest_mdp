@@ -1,15 +1,15 @@
 //! Icône de l'application (fenêtre et barre des tâches), dessinée par le
 //! code : pas de fichier image à embarquer ni de dépendance en plus.
 //!
-//! Un cadenas laiton sur un carré ardoise aux coins arrondis. Chaque pixel est
+//! Un cadenas violet sur un carré noir aux coins arrondis. Chaque pixel est
 //! échantillonné 4 × 4 fois pour lisser les bords (anticrénelage).
 
 use eframe::egui::IconData;
 
-/// Couleurs de l'identité visuelle (voir ui/theme.rs) : cadenas laiton
-/// sur fond ardoise.
-const BACKGROUND: [u8; 3] = [0x1F, 0x31, 0x34];
-const LOCK: [u8; 3] = [0xD9, 0xAE, 0x52];
+/// Couleurs de l'identité visuelle (voir ui/theme.rs) : cadenas violet
+/// sur fond noir.
+const BACKGROUND: [u8; 3] = [0x00, 0x00, 0x00];
+const LOCK: [u8; 3] = [0x9B, 0x7B, 0xF7];
 
 /// Ce qui se trouve au point (x, y), coordonnées de 0 à 1 (y vers le bas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +154,12 @@ mod tests {
     }
 
     #[test]
+    fn logo_is_violet_on_black() {
+        assert_eq!(BACKGROUND, [0x00, 0x00, 0x00]);
+        assert_eq!(LOCK, [0x9B, 0x7B, 0xF7]);
+    }
+
+    #[test]
     fn icon_has_the_requested_size() {
         let icon = app_icon(64);
         assert_eq!((icon.width, icon.height), (64, 64));
@@ -166,13 +172,13 @@ mod tests {
         assert_eq!(pixel(&icon, 0, 0)[3], 0, "coin arrondi transparent");
         assert_eq!(pixel(&icon, 63, 63)[3], 0);
 
-        let [r, g, b, a] = pixel(&icon, 5, 32); // bord gauche : fond bleu
+        let [r, g, b, a] = pixel(&icon, 5, 32); // bord gauche : fond noir
         assert_eq!(([r, g, b], a), (BACKGROUND, 255));
 
-        let [r, g, b, _] = pixel(&icon, 20, 50); // corps du cadenas : blanc
+        let [r, g, b, _] = pixel(&icon, 20, 50); // corps du cadenas : violet
         assert_eq!([r, g, b], LOCK);
 
-        let [r, g, b, _] = pixel(&icon, 32, 38); // trou de la serrure : bleu
+        let [r, g, b, _] = pixel(&icon, 32, 38); // trou de la serrure : noir
         assert_eq!([r, g, b], BACKGROUND);
     }
 
