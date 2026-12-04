@@ -184,8 +184,8 @@ pub struct GroupRow<'a> {
     pub count: usize,
     pub depth: usize,
     pub selected: bool,
-    /// Icône devant le nom (corbeille…).
-    pub icon: Option<&'a str>,
+    /// Icône devant le nom (dossier, corbeille).
+    pub icon: Icon,
     /// `Some(ouvert)` si le groupe a des sous-groupes (flèche cliquable).
     pub expanded: Option<bool>,
 }
@@ -222,10 +222,9 @@ pub fn group_row(ui: &mut egui::Ui, g: GroupRow<'_>) -> GroupRowResponse {
     }
 
     let mut x = arrow_rect.right() + 4.0;
-    if let Some(icon) = g.icon {
-        painter.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, icon, FontId::proportional(14.0), p.muted);
-        x += 20.0;
-    }
+    let icon_rect = Rect::from_min_size(egui::pos2(x, rect.center().y - ICON_SIZE / 2.0), vec2(ICON_SIZE, ICON_SIZE));
+    icon_image(g.icon, p.muted).paint_at(ui, icon_rect);
+    x += ICON_SIZE + 6.0;
     let name = if g.name.is_empty() { "(racine)" } else { g.name };
     let font = if g.selected { FontId::new(15.0, theme::bold_family()) } else { FontId::proportional(15.0) };
     let count_text = g.count.to_string();
@@ -305,6 +304,16 @@ pub fn primary_icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Resp
 pub fn danger_icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Response {
     let p = theme::palette(ui);
     ui.add(egui::Button::image(icon_image(icon, p.danger)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, p.border)))
+        .on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Bouton-icône qui ouvre un menu (« ⋯ » d'un groupe, Options).
+pub fn icon_menu(ui: &mut egui::Ui, icon: Icon, tooltip: &str, add_contents: impl FnOnce(&mut egui::Ui)) -> Response {
+    let p = theme::palette(ui);
+    let color = if next_is_hovered(ui) { p.secondary } else { p.muted };
+    ui.menu_image_button(icon_image(icon, color), add_contents)
+        .response
         .on_hover_text(tooltip)
         .on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -411,6 +420,46 @@ pub fn section_title(ui: &mut egui::Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Simule un clic de souris au centre du widget dessiné par `add`, sur
+    /// plusieurs images d'egui, et dit si `clicked()` l'a vu.
+    fn clicks(add: impl Fn(&mut egui::Ui) -> Response) -> bool {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut rect = Rect::NOTHING;
+        let mut clicked = false;
+        let frame = |events: Vec<egui::Event>, rect: &mut Rect, clicked: &mut bool| {
+            let input = egui::RawInput { events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let r = add(ui);
+                *rect = r.rect;
+                *clicked |= r.clicked();
+            });
+            output.textures_delta.clear();
+        };
+        frame(vec![], &mut rect, &mut clicked);
+        frame(vec![], &mut rect, &mut clicked);
+        let pos = rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(pos)], &mut rect, &mut clicked);
+        frame(vec![button(true)], &mut rect, &mut clicked);
+        frame(vec![button(false)], &mut rect, &mut clicked);
+        clicked
+    }
+
+    #[test]
+    fn icon_buttons_can_be_clicked() {
+        assert!(clicks(|ui| ui.button("Témoin")), "le témoin texte doit être cliquable");
+        assert!(clicks(|ui| icon_button(ui, Icon::Lock, "Verrouiller")), "icon_button");
+        assert!(clicks(|ui| primary_icon_button(ui, Icon::Plus, "Nouvelle entrée")), "primary_icon_button");
+        assert!(clicks(|ui| danger_icon_button(ui, Icon::Trash, "Supprimer")), "danger_icon_button");
+        assert!(clicks(|ui| icon_menu(ui, Icon::More, "Menu", |ui| { ui.label("x"); })), "icon_menu");
+    }
     use crate::ui::theme::{DARK, LIGHT, contrast};
 
     #[test]

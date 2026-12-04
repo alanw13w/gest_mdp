@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 use super::dialogs::{self, Dialog, DialogResult};
 use super::entry_editor::{self, EditTarget, EditorOutcome, EntryEditor};
+use super::icons::{self, Icon};
 use super::{theme, widgets};
 use crate::generator::GeneratorOptions;
 use crate::vault::{EntryDetails, EntryFields, EntryId, GroupId, GroupNode, Vault};
@@ -360,7 +361,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
                     widgets::section_title(ui, "Groupes");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let parent = state.current_group(root);
-                        if widgets::glyph_button(ui, "+", "Nouveau groupe dans le groupe affiché").clicked() {
+                        if widgets::icon_button(ui, Icon::Plus, "Nouveau groupe dans le groupe affiché").clicked() {
                             state.open_dialog(Dialog::NewGroup { parent, name: String::new() });
                         }
                     });
@@ -488,7 +489,7 @@ fn shortcuts_window(ui: &mut egui::Ui, open: &mut bool) {
 }
 
 /// Barre du haut : nom de la base (et point violet si modifiée), recherche
-/// au centre, actions à droite, menu ☰ pour le reste.
+/// au centre, actions à droite (icônes), menu Options pour le reste.
 fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Option<VaultAction> {
     let p = theme::palette(ui);
     let mut action = None;
@@ -502,8 +503,8 @@ fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opti
     }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.menu_button("Options", |ui| {
-            if ui.button("Raccourcis clavier      F1").clicked() {
+        widgets::icon_menu(ui, Icon::Settings, "Options", |ui| {
+            if widgets::menu_item(ui, Icon::Keyboard, &icons::tooltip("Raccourcis clavier", Some("F1")), None).clicked() {
                 state.show_shortcuts = !state.show_shortcuts;
                 ui.close();
             }
@@ -523,11 +524,17 @@ fn top_bar(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opti
             ui.separator();
             widgets::field_label(ui, &crate::app::version_text());
         });
-        if ui.button("Verrouiller").on_hover_text("Ctrl+L").clicked() {
+        if widgets::icon_button(ui, Icon::Lock, &icons::tooltip("Verrouiller", Some("Ctrl+L"))).clicked() {
             action = Some(VaultAction::Lock);
         }
-        let save = if vault.is_dirty() { widgets::primary_button(ui, "Enregistrer") } else { ui.button("Enregistrer") };
-        if save.on_hover_text("Ctrl+S").clicked() {
+        // Violet plein quand il reste quelque chose à enregistrer.
+        let save_tip = icons::tooltip("Enregistrer", Some("Ctrl+S"));
+        let save = if vault.is_dirty() {
+            widgets::primary_icon_button(ui, Icon::Save, &save_tip)
+        } else {
+            widgets::icon_button(ui, Icon::Save, &save_tip)
+        };
+        if save.clicked() {
             action = Some(VaultAction::Save);
         }
         ui.add_space(16.0);
@@ -545,17 +552,22 @@ fn search_field(ui: &mut egui::Ui, state: &mut VaultViewState) {
     if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         ui.memory_mut(|m| m.request_focus(id));
     }
-    if state.is_searching() && widgets::glyph_button(ui, "✕", "Effacer la recherche").clicked() {
+    if state.is_searching() && widgets::icon_button(ui, Icon::Close, "Effacer la recherche").clicked() {
         state.clear_search();
     }
-    let width = ui.available_width().min(460.0);
-    let response = ui.add(
-        egui::TextEdit::singleline(&mut state.search)
-            .id(id)
-            .hint_text("🔍  Rechercher dans toutes les entrées   (Ctrl+F)")
-            .margin(egui::vec2(10.0, 6.0))
-            .desired_width(width),
-    );
+    // Disposition de droite à gauche : le champ d'abord, la loupe à sa gauche.
+    let width = (ui.available_width() - widgets::ICON_SIZE - 8.0).min(460.0);
+    let response = ui
+        .add(
+            egui::TextEdit::singleline(&mut state.search)
+                .id(id)
+                .hint_text("Rechercher")
+                .margin(egui::vec2(10.0, 6.0))
+                .desired_width(width),
+        )
+        .on_hover_text(icons::tooltip("Rechercher dans toutes les entrées", Some("Ctrl+F")));
+    let p = theme::palette(ui);
+    widgets::icon(ui, Icon::Search, p.muted);
     if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         state.clear_search();
     }
@@ -583,7 +595,7 @@ fn group_tree(ui: &mut egui::Ui, node: &GroupNode, depth: usize, state: &mut Vau
             count: node.entry_count,
             depth,
             selected: state.current_group(ctx.root) == node.id,
-            icon: (Some(node.id) == ctx.bin).then_some("🗑"),
+            icon: if Some(node.id) == ctx.bin { Icon::Trash } else { Icon::Folder },
             expanded: has_children.then_some(open),
         },
     );
@@ -604,22 +616,22 @@ fn group_tree(ui: &mut egui::Ui, node: &GroupNode, depth: usize, state: &mut Vau
 
 /// Menu d'un groupe (clic droit dans l'arbre, ou bouton ⋯ de la liste).
 fn group_menu(ui: &mut egui::Ui, id: GroupId, name: &str, state: &mut VaultViewState, ctx: &TreeContext<'_>) {
-    if ui.button("Nouveau sous-groupe…").clicked() {
+    if widgets::menu_item(ui, Icon::FolderPlus, "Nouveau sous-groupe…", None).clicked() {
         state.open_dialog(Dialog::NewGroup { parent: id, name: String::new() });
         ui.close();
     }
-    if ui.button("Renommer…").clicked() {
+    if widgets::menu_item(ui, Icon::Edit, "Renommer…", None).clicked() {
         state.open_dialog(Dialog::RenameGroup { id, name: name.to_owned() });
         ui.close();
     }
-    if Some(id) == ctx.bin && ui.button("Vider la corbeille…").clicked() {
+    if Some(id) == ctx.bin && widgets::menu_item(ui, Icon::Trash, "Vider la corbeille…", None).clicked() {
         state.open_dialog(Dialog::EmptyRecycleBin);
         ui.close();
     }
     if id != ctx.root {
         ui.separator();
         let p = theme::palette(ui);
-        if ui.button(RichText::new("Supprimer le groupe…").color(p.danger)).clicked() {
+        if widgets::menu_item(ui, Icon::Trash, "Supprimer le groupe…", Some(p.danger)).clicked() {
             let permanent = ctx.vault.group_deletion_is_permanent(id);
             state.open_dialog(Dialog::DeleteGroup { id, name: name.to_owned(), permanent });
             ui.close();
@@ -663,10 +675,8 @@ fn entry_list(ui: &mut egui::Ui, state: &mut VaultViewState, ctx: &TreeContext<'
     // de passer sous les boutons.
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            ui.menu_button(RichText::new("⋯").size(18.0), |ui| group_menu(ui, group, &name, state, ctx))
-                .response
-                .on_hover_text("Groupe : nouveau sous-groupe, renommer, supprimer");
-            if widgets::primary_button(ui, "+  Nouvelle entrée").on_hover_text("Ctrl+N").clicked() {
+            widgets::icon_menu(ui, Icon::More, "Menu du groupe", |ui| group_menu(ui, group, &name, state, ctx));
+            if widgets::primary_icon_button(ui, Icon::Plus, &icons::tooltip("Nouvelle entrée", Some("Ctrl+N"))).clicked() {
                 state.editor = Some(EntryEditor::new_entry(group));
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -737,10 +747,10 @@ fn entry_details(
     });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if ui.button("Modifier").clicked() {
+        if widgets::icon_button(ui, Icon::Edit, "Modifier").clicked() {
             state.editor = Some(EntryEditor::edit(id, d));
         }
-        if widgets::danger_button(ui, "Supprimer").clicked() {
+        if widgets::danger_icon_button(ui, Icon::Trash, "Supprimer").clicked() {
             let permanent = vault.entry_group(id).is_some_and(|g| vault.deletes_permanently(g));
             state.open_dialog(Dialog::DeleteEntry { id, title: d.title.clone(), permanent });
         }
@@ -756,8 +766,10 @@ fn entry_details(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
 
-            field(ui, "Utilisateur", |ui| {
-                if !d.username.is_empty() && widgets::text_action(ui, "Copier", "Copier l'utilisateur   Ctrl+B").clicked() {
+            field(ui, Icon::User, "Utilisateur", |ui| {
+                if !d.username.is_empty()
+                    && widgets::icon_button(ui, Icon::Copy, &icons::tooltip("Copier l'utilisateur", Some("Ctrl+B"))).clicked()
+                {
                     action = Some(VaultAction::CopyToClipboard(Zeroizing::new(d.username.clone())));
                 }
             }, |ui| {
@@ -772,20 +784,19 @@ fn entry_details(
             // Copie de la valeur : les deux closures ci-dessous ne peuvent pas
             // emprunter `state.show_password` en même temps (l'une le modifie).
             let revealed = state.show_password;
-            field(ui, "Mot de passe", |ui| {
+            field(ui, Icon::Password, "Mot de passe", |ui| {
                 // Disposition de droite à gauche : « Copier » est le plus à droite.
-                if widgets::text_action(ui, "Copier", "Copier le mot de passe   Ctrl+C").clicked() {
+                if widgets::icon_button(ui, Icon::Copy, &icons::tooltip("Copier le mot de passe", Some("Ctrl+C"))).clicked() {
                     action = Some(VaultAction::CopyToClipboard(d.password.clone()));
                 }
-                let toggle = if state.show_password { "Masquer" } else { "Afficher" };
-                if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+                if show_hide_button(ui, state.show_password, "le mot de passe").clicked() {
                     state.show_password = !state.show_password;
                 }
             }, |ui| widgets::password_value(ui, &d.password, revealed));
 
             if !d.url.is_empty() {
                 ui.separator();
-                field(ui, "Site", |_| {}, |ui| {
+                field(ui, Icon::Url, "Site", |_| {}, |ui| {
                     if is_web_link(&d.url) {
                         ui.hyperlink_to(&d.url, &d.url).on_hover_text("Ouvrir dans le navigateur");
                     } else {
@@ -795,7 +806,7 @@ fn entry_details(
             }
             if !d.notes.is_empty() {
                 ui.separator();
-                field(ui, "Notes", |_| {}, |ui| {
+                field(ui, Icon::Notes, "Notes", |_| {}, |ui| {
                     ui.add(egui::Label::new(&d.notes).wrap());
                 });
             }
@@ -803,7 +814,12 @@ fn entry_details(
 
     if let Some(modified) = d.modified {
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("Modifiée le {}", format_local(modified))).size(13.0).color(p.muted));
+        ui.horizontal(|ui| {
+            widgets::icon(ui, Icon::Clock, p.muted).on_hover_text("Dernière modification");
+            ui.label(RichText::new(format_local(modified)).size(13.0).color(p.muted));
+        })
+        .response
+        .on_hover_text("Dernière modification");
     }
 
     if let Some(a) = history(ui, state, vault, id, d) {
@@ -825,10 +841,17 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
 
     ui.add_space(14.0);
     let count = versions.len();
-    let heading = format!("Historique · {count} version{}", if count > 1 { "s" } else { "" });
-    egui::CollapsingHeader::new(RichText::new(heading).family(theme::bold_family()).size(13.5))
-        .id_salt("historique")
-        .show(ui, |ui| {
+    let heading = format!("{count} version{}", if count > 1 { "s" } else { "" });
+    // En-tête repliable dessiné à la main : icône « historique » + nombre de
+    // versions (CollapsingHeader n'accepte que du texte).
+    let id_historique = ui.make_persistent_id("historique");
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id_historique, false)
+        .show_header(ui, |ui| {
+            widgets::icon(ui, Icon::History, p.muted).on_hover_text("Historique");
+            ui.label(RichText::new(heading).family(theme::bold_family()).size(13.5))
+                .on_hover_text("Anciennes versions de l'entrée");
+        })
+        .body(|ui| {
             for (rank, version) in versions.iter().enumerate() {
                 let open = state.history_version == Some(rank);
                 egui::Frame::new()
@@ -846,8 +869,7 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
                                 ui.label(RichText::new(differences_text(&differences)).size(13.0).color(p.muted));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let label = if open { "Masquer" } else { "Voir" };
-                                if widgets::text_action(ui, label, "Afficher ou masquer cette version").clicked() {
+                                if show_hide_button(ui, open, "cette version").clicked() {
                                     state.toggle_history_version(rank);
                                 }
                             });
@@ -859,8 +881,10 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
                             // Inutile de restaurer une version identique à l'actuelle.
                             if !differences.is_empty() {
                                 ui.add_space(8.0);
-                                let restore = widgets::primary_button(ui, "Restaurer cette version").on_hover_text(
-                                    "Remet ces champs dans l'entrée. La version actuelle est d'abord gardée dans l'historique.",
+                                let restore = widgets::primary_icon_button(
+                                    ui,
+                                    Icon::Restore,
+                                    "Restaurer cette version : remet ces champs dans l'entrée.                                      La version actuelle est d'abord gardée dans l'historique.",
                                 );
                                 if restore.clicked() {
                                     let date = version.modified.map_or("date inconnue".to_owned(), format_local);
@@ -891,26 +915,27 @@ fn history_version(ui: &mut egui::Ui, state: &mut VaultViewState, f: &EntryField
             ui.add(egui::Label::new(value).wrap());
         }
     };
-    field(ui, "Titre", |_| {}, |ui| text(ui, &f.title));
-    field(ui, "Utilisateur", |_| {}, |ui| text(ui, &f.username));
+    // Pas d'icône « titre » : ce champ garde son mot.
+    ui.horizontal(|ui| widgets::field_label(ui, "Titre"));
+    text(ui, &f.title);
+    field(ui, Icon::User, "Utilisateur", |_| {}, |ui| text(ui, &f.username));
 
     let revealed = state.history_password;
-    field(ui, "Mot de passe", |ui| {
-        if widgets::text_action(ui, "Copier", "Copier cet ancien mot de passe").clicked() {
+    field(ui, Icon::Password, "Mot de passe", |ui| {
+        if widgets::icon_button(ui, Icon::Copy, "Copier cet ancien mot de passe").clicked() {
             action = Some(VaultAction::CopyToClipboard(f.password.clone()));
         }
-        let toggle = if state.history_password { "Masquer" } else { "Afficher" };
-        if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+        if show_hide_button(ui, state.history_password, "le mot de passe").clicked() {
             state.history_password = !state.history_password;
         }
     }, |ui| widgets::password_value(ui, &f.password, revealed));
 
     if !f.url.is_empty() || differences.contains(&"site") {
         // Jamais cliquable ici : une ancienne adresse n'a pas à être ouverte.
-        field(ui, "Site", |_| {}, |ui| text(ui, &f.url));
+        field(ui, Icon::Url, "Site", |_| {}, |ui| text(ui, &f.url));
     }
     if !f.notes.is_empty() || differences.contains(&"notes") {
-        field(ui, "Notes", |_| {}, |ui| text(ui, &f.notes));
+        field(ui, Icon::Notes, "Notes", |_| {}, |ui| text(ui, &f.notes));
     }
     action
 }
@@ -931,13 +956,34 @@ fn capitalize(text: &str) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// Un champ de la carte : libellé discret et boutons à droite, valeur dessous.
-fn field(ui: &mut egui::Ui, label: &str, buttons: impl FnOnce(&mut egui::Ui), value: impl FnOnce(&mut egui::Ui)) {
+/// Un champ de la carte, sur une ligne : icône du champ (son nom au
+/// survol), valeur, boutons à droite.
+fn field(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    buttons: impl FnOnce(&mut egui::Ui),
+    value: impl FnOnce(&mut egui::Ui),
+) {
+    let p = theme::palette(ui);
     ui.horizontal(|ui| {
-        widgets::field_label(ui, label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+        widgets::icon(ui, icon, p.muted).on_hover_text(label);
+        ui.add_space(4.0);
+        // Boutons d'abord (à droite), la valeur prend la place qui reste.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            buttons(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), value);
+        });
     });
-    value(ui);
+}
+
+/// Bouton œil : « Afficher … » quand c'est masqué, « Masquer … » sinon.
+fn show_hide_button(ui: &mut egui::Ui, shown: bool, what: &str) -> egui::Response {
+    if shown {
+        widgets::icon_button(ui, Icon::Hide, &format!("Masquer {what}"))
+    } else {
+        widgets::icon_button(ui, Icon::Show, &format!("Afficher {what}"))
+    }
 }
 
 /// Les dates KeePass sont en UTC : on les affiche en heure locale.
