@@ -55,12 +55,12 @@ pub fn question(pending: PendingExit, unsaved: Unsaved) -> String {
     };
     match (unsaved.entry_in_editor, unsaved.vault) {
         (true, false) => format!(
-            "Une entrée est en cours de modification et n'a pas été validée. L'enregistrer dans la base avant de {action} ?"
+            "Une entrée est en cours de modification et n'a pas été validée. L'enregistrer dans la base avant de {action}\u{a0}?"
         ),
         (true, true) => format!(
-            "Une entrée est en cours de modification et la base contient d'autres modifications non enregistrées. Tout enregistrer avant de {action} ?"
+            "Une entrée est en cours de modification et la base contient d'autres modifications non enregistrées. Tout enregistrer avant de {action}\u{a0}?"
         ),
-        _ => format!("La base contient des modifications qui ne sont pas encore enregistrées. Les enregistrer avant de {action} ?"),
+        _ => format!("La base contient des modifications qui ne sont pas encore enregistrées. Les enregistrer avant de {action}\u{a0}?"),
     }
 }
 
@@ -76,7 +76,7 @@ pub fn show(ctx: &egui::Context, pending: PendingExit, unsaved: Unsaved, error: 
 
         if let Some(error) = error {
             ui.add_space(6.0);
-            ui.colored_label(ui.visuals().error_fg_color, format!("⚠ Impossible d'enregistrer : {error}"));
+            super::widgets::error_line(ui, &format!("Impossible d'enregistrer : {error}"));
         }
 
         ui.add_space(12.0);
@@ -140,8 +140,8 @@ mod tests {
 
     #[test]
     fn question_names_the_action() {
-        assert!(question(PendingExit::Lock, unsaved(false, true)).ends_with("avant de verrouiller ?"));
-        assert!(question(PendingExit::Close, unsaved(true, false)).ends_with("avant de fermer ?"));
+        assert!(question(PendingExit::Lock, unsaved(false, true)).ends_with("avant de verrouiller\u{a0}?"));
+        assert!(question(PendingExit::Close, unsaved(true, false)).ends_with("avant de fermer\u{a0}?"));
     }
 
     #[test]

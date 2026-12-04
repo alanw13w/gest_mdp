@@ -4,10 +4,6 @@
 //! Les parties « calcul » (classe d'un caractère, initiale, couleur de la
 //! pastille) sont des fonctions pures testées en bas du fichier.
 
-// Provisoire : les boutons-icônes servent à partir des tâches 4 à 6 du plan
-// 1.2.0 ; retiré à la tâche 6.
-#![allow(dead_code)]
-
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Label, Layout, Rect, Response,
     RichText, Sense, Stroke, StrokeKind, TextFormat, UiBuilder, text::LayoutJob, vec2,
@@ -308,6 +304,24 @@ pub fn danger_icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Respo
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Bouton œil : « Afficher … » quand c'est masqué, « Masquer … » sinon.
+pub fn show_hide_button(ui: &mut egui::Ui, shown: bool, what: &str) -> Response {
+    if shown {
+        icon_button(ui, Icon::Hide, &format!("Masquer {what}"))
+    } else {
+        icon_button(ui, Icon::Show, &format!("Afficher {what}"))
+    }
+}
+
+/// Message d'erreur : icône d'avertissement et texte, en rouge.
+pub fn error_line(ui: &mut egui::Ui, text: &str) {
+    let p = theme::palette(ui);
+    ui.horizontal_wrapped(|ui| {
+        icon(ui, Icon::Warning, p.danger);
+        ui.label(RichText::new(text).color(p.danger));
+    });
+}
+
 /// Bouton-icône qui ouvre un menu (« ⋯ » d'un groupe, Options).
 pub fn icon_menu(ui: &mut egui::Ui, icon: Icon, tooltip: &str, add_contents: impl FnOnce(&mut egui::Ui)) -> Response {
     let p = theme::palette(ui);
@@ -318,7 +332,7 @@ pub fn icon_menu(ui: &mut egui::Ui, icon: Icon, tooltip: &str, add_contents: imp
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Ligne de menu : icône + mot. `color` colore les deux (rouge pour
+/// Bouton (ou ligne de menu) icône + mot. `color` colore les deux (rouge pour
 /// « Supprimer le groupe… ») ; par défaut, icône discrète et texte normal.
 pub fn menu_item(ui: &mut egui::Ui, icon: Icon, text: &str, color: Option<Color32>) -> Response {
     let p = theme::palette(ui);
@@ -360,13 +374,6 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> Response {
     ui.add(egui::Button::new(RichText::new(text).color(p.danger)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, p.border)))
 }
 
-/// Petit bouton icône sans cadre, avec bulle d'aide.
-pub fn glyph_button(ui: &mut egui::Ui, icon: &str, tooltip: &str) -> Response {
-    let p = theme::palette(ui);
-    ui.add(egui::Button::new(RichText::new(icon).size(16.0).color(p.muted)).frame(false))
-        .on_hover_text(tooltip)
-        .on_hover_cursor(CursorIcon::PointingHand)
-}
 
 /// Jauge de robustesse : 4 segments, colorés selon l'appréciation, et le
 /// libellé (« fort, ≈ 92 bits »).
@@ -393,7 +400,7 @@ pub fn strength_meter(ui: &mut egui::Ui, bits: f64) {
     });
 }
 
-/// Petite action écrite, sans cadre (« Copier », « Afficher »…) : le texte
+/// Petite action écrite, sans cadre (lien « Créer une nouvelle base ») : le texte
 /// devient violet au survol.
 pub fn text_action(ui: &mut egui::Ui, text: &str, tooltip: &str) -> Response {
     let p = theme::palette(ui);

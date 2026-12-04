@@ -132,6 +132,7 @@ pub fn ensure_kdbx_extension(path: PathBuf) -> PathBuf {
 
 use eframe::egui::{self, RichText};
 
+use super::icons::Icon;
 use super::{theme, widgets};
 
 /// Largeur de la carte centrale.
@@ -177,7 +178,7 @@ pub fn show(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles, busy
 
                                 if let Some(error) = &form.error {
                                     ui.add_space(6.0);
-                                    ui.colored_label(p.danger, format!("⚠ {error}"));
+                                    widgets::error_line(ui, error);
                                 }
                                 ui.add_space(14.0);
 
@@ -269,7 +270,7 @@ fn open_section(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) 
                         }
                     });
                 });
-                if widgets::glyph_button(ui, "✕", "Retirer de la liste (le fichier n'est pas supprimé)").clicked() {
+                if widgets::icon_button(ui, Icon::Close, "Retirer de la liste (le fichier n'est pas supprimé)").clicked() {
                     forget = Some(path.to_owned());
                 }
             });
@@ -285,11 +286,7 @@ fn open_section(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) 
         ui.add(egui::Label::new(path.display().to_string()).truncate());
     }
     let label = if recent.is_empty() { "Choisir un fichier .kdbx…" } else { "Ouvrir un autre fichier…" };
-    if recent.is_empty() {
-        if ui.button(label).clicked() {
-            pick_file(form);
-        }
-    } else if widgets::text_action(ui, label, "Parcourir les dossiers").clicked() {
+    if widgets::menu_item(ui, Icon::FolderOpen, label, None).on_hover_text("Parcourir les dossiers").clicked() {
         pick_file(form);
     }
     if form.path.is_none() && !recent.is_empty() {
@@ -303,7 +300,7 @@ fn create_section(ui: &mut egui::Ui, form: &mut UnlockForm) {
     let p = theme::palette(ui);
     widgets::field_label(ui, "Emplacement");
     ui.horizontal(|ui| {
-        if ui.button("Choisir…").clicked() {
+        if widgets::menu_item(ui, Icon::FolderOpen, "Choisir…", None).clicked() {
             pick_file(form);
         }
         match &form.path {
@@ -334,8 +331,7 @@ fn password_fields(ui: &mut egui::Ui, form: &mut UnlockForm) -> bool {
     ui.horizontal(|ui| {
         widgets::field_label(ui, "Mot de passe maître");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let toggle = if form.show_password { "Masquer" } else { "Afficher" };
-            if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+            if widgets::show_hide_button(ui, form.show_password, "le mot de passe").clicked() {
                 form.show_password = !form.show_password;
             }
         });

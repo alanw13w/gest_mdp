@@ -5,10 +5,6 @@
 //! parle d'`Icon::Copy`, `Icon::Lock`… Une icône a toujours le même sens
 //! partout (voir le plan de la version 1.2.0).
 
-// Provisoire : les écrans utilisent les icônes à partir des tâches 4 à 6
-// du plan 1.2.0 ; retiré à la tâche 6.
-#![allow(dead_code)]
-
 use eframe::egui;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +68,7 @@ pub enum Icon {
 }
 
 /// Toutes les icônes (pour les tests).
+#[cfg(test)]
 pub const ALL: [Icon; 28] = [
     Icon::Search,
     Icon::Save,
@@ -104,7 +101,8 @@ pub const ALL: [Icon; 28] = [
 ];
 
 impl Icon {
-    /// Nom du fichier Lucide, sans `.svg`.
+    /// Nom du fichier Lucide, sans `.svg` (pour les tests).
+    #[cfg(test)]
     pub fn file_name(self) -> &'static str {
         match self {
             Icon::Search => "search",

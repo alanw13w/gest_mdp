@@ -7,6 +7,7 @@
 use eframe::egui::{self, RichText};
 use zeroize::Zeroizing;
 
+use super::icons::Icon;
 use super::{theme, widgets};
 
 use crate::generator::{self, GeneratorError, GeneratorOptions, MAX_LENGTH, MIN_LENGTH};
@@ -140,14 +141,13 @@ pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor, options: &mut Generator
     ui.horizontal(|ui| {
         widgets::field_label(ui, "Mot de passe");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let toggle = if editor.show_password { "Masquer" } else { "Afficher" };
-            if widgets::text_action(ui, toggle, "Afficher ou masquer le mot de passe").clicked() {
+            if widgets::show_hide_button(ui, editor.show_password, "le mot de passe").clicked() {
                 editor.show_password = !editor.show_password;
             }
         });
     });
     ui.horizontal(|ui| {
-        let generate = widgets::primary_button(ui, "Générer").on_hover_text("Remplacer par un mot de passe aléatoire");
+        let generate = widgets::primary_icon_button(ui, Icon::Generate, "Générer un mot de passe aléatoire");
         ui.add(
             egui::TextEdit::singleline(&mut *editor.fields.password)
                 .password(!editor.show_password)
@@ -182,7 +182,7 @@ pub fn show(ui: &mut egui::Ui, editor: &mut EntryEditor, options: &mut Generator
 
     if let Some(error) = &editor.error {
         ui.add_space(6.0);
-        ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
+        widgets::error_line(ui, error);
     }
 
     ui.add_space(14.0);

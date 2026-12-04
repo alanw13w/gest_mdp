@@ -689,7 +689,7 @@ fn entry_list(ui: &mut egui::Ui, state: &mut VaultViewState, ctx: &TreeContext<'
     ui.add_space(10.0);
 
     if entries.is_empty() {
-        empty_state(ui, "Ce groupe est vide", "Ajoutez une entrée avec « Nouvelle entrée », ou choisissez un autre groupe.");
+        empty_state(ui, "Ce groupe est vide", "Ajoutez une entrée avec le bouton +, ou choisissez un autre groupe.");
         return;
     }
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -789,7 +789,7 @@ fn entry_details(
                 if widgets::icon_button(ui, Icon::Copy, &icons::tooltip("Copier le mot de passe", Some("Ctrl+C"))).clicked() {
                     action = Some(VaultAction::CopyToClipboard(d.password.clone()));
                 }
-                if show_hide_button(ui, state.show_password, "le mot de passe").clicked() {
+                if widgets::show_hide_button(ui, state.show_password, "le mot de passe").clicked() {
                     state.show_password = !state.show_password;
                 }
             }, |ui| widgets::password_value(ui, &d.password, revealed));
@@ -869,7 +869,7 @@ fn history(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault, id: Ent
                                 ui.label(RichText::new(differences_text(&differences)).size(13.0).color(p.muted));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if show_hide_button(ui, open, "cette version").clicked() {
+                                if widgets::show_hide_button(ui, open, "cette version").clicked() {
                                     state.toggle_history_version(rank);
                                 }
                             });
@@ -925,7 +925,7 @@ fn history_version(ui: &mut egui::Ui, state: &mut VaultViewState, f: &EntryField
         if widgets::icon_button(ui, Icon::Copy, "Copier cet ancien mot de passe").clicked() {
             action = Some(VaultAction::CopyToClipboard(f.password.clone()));
         }
-        if show_hide_button(ui, state.history_password, "le mot de passe").clicked() {
+        if widgets::show_hide_button(ui, state.history_password, "le mot de passe").clicked() {
             state.history_password = !state.history_password;
         }
     }, |ui| widgets::password_value(ui, &f.password, revealed));
@@ -975,15 +975,6 @@ fn field(
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), value);
         });
     });
-}
-
-/// Bouton œil : « Afficher … » quand c'est masqué, « Masquer … » sinon.
-fn show_hide_button(ui: &mut egui::Ui, shown: bool, what: &str) -> egui::Response {
-    if shown {
-        widgets::icon_button(ui, Icon::Hide, &format!("Masquer {what}"))
-    } else {
-        widgets::icon_button(ui, Icon::Show, &format!("Afficher {what}"))
-    }
 }
 
 /// Les dates KeePass sont en UTC : on les affiche en heure locale.

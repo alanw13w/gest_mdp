@@ -110,40 +110,36 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, state: &mut DialogUi) -> Dia
                 "Valider"
             }
             Dialog::DeleteEntry { title, permanent, .. } => {
-                ui.label(format!("Supprimer l'entrée « {title} » ?"));
+                ui.label(format!("Supprimer l'entrée « {title} »\u{a0}?"));
                 deletion_note(ui, *permanent, "Elle sera déplacée dans la corbeille.");
                 "Supprimer"
             }
             Dialog::DeleteGroup { name, permanent, .. } => {
-                ui.label(format!("Supprimer le groupe « {name} » et tout son contenu ?"));
+                ui.label(format!("Supprimer le groupe « {name} » et tout son contenu\u{a0}?"));
                 deletion_note(ui, *permanent, "Il sera déplacé dans la corbeille, avec son contenu.");
                 "Supprimer"
             }
             Dialog::EmptyRecycleBin => {
-                ui.label("Effacer définitivement tout le contenu de la corbeille ?");
+                ui.label("Effacer définitivement tout le contenu de la corbeille\u{a0}?");
                 ui.colored_label(ui.visuals().warn_fg_color, "Cette action est irréversible.");
                 "Vider"
             }
             Dialog::ConvertToKdbx4 { format, backup_name } => {
                 ui.label(format!(
-                    "Cette base est au format {format}, que Gest MDP ne sait pas enregistrer. \
-                     Elle va être convertie au format KDBX 4, lu par KeePass 2.35 et plus, \
-                     KeePassXC 2.3 et plus, KeePassDX et Strongbox."
+                    "Gest MDP ne sait pas enregistrer le format {format}. La base sera convertie en KDBX 4 \
+                     (KeePass 2.35+, KeePassXC 2.3+, KeePassDX, Strongbox)."
                 ));
                 ui.add_space(6.0);
                 // Espaces insécables : les guillemets restent collés au nom.
-                ui.label(format!("Le fichier d'origine est conservé à côté, sous le nom «\u{a0}{backup_name}\u{a0}»."));
+                ui.label(format!("Original conservé : «\u{a0}{backup_name}\u{a0}»."));
                 ui.add_space(6.0);
-                ui.weak(
-                    "Avant de remplacer le fichier, la base convertie est relue et comparée à la base ouverte \
-                     (avec vos modifications) : au moindre écart, le fichier n'est pas modifié.",
-                );
+                ui.weak("La base convertie est relue et comparée avant de remplacer le fichier.");
                 "Convertir et enregistrer"
             }
         };
 
         if let Some(message) = state.error.as_deref() {
-            ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {message}"));
+            super::widgets::error_line(ui, message);
         }
 
         ui.add_space(12.0);
