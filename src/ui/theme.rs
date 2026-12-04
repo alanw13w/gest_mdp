@@ -102,6 +102,9 @@ pub fn bold_family() -> FontFamily {
 
 /// À appeler une fois au démarrage.
 pub fn install(ctx: &egui::Context) {
+    // Chargeurs d'images d'egui_extras : nécessaires pour afficher les
+    // icônes SVG (voir ui/icons.rs).
+    egui_extras::install_image_loaders(ctx);
     install_fonts(ctx);
     for (theme, palette) in [(Theme::Dark, &DARK), (Theme::Light, &LIGHT)] {
         ctx.set_visuals_of(theme, visuals(theme, palette));

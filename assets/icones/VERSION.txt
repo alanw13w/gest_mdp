@@ -1,0 +1,9 @@
+Icônes Lucide (https://lucide.dev), licence ISC : voir LICENSE.
+Version : 1.87.0 (dépôt github.com/lucide-icons/lucide, dossier icons/).
+
+Transformation : « currentColor » remplacé par « white » dans chaque fichier,
+pour que l'interface puisse teinter les icônes avec les couleurs du thème
+(egui multiplie les couleurs : une icône noire resterait noire).
+
+Noms changés dans cette version : trash (ex trash-2), triangle-exclamation-point
+(ex triangle-alert), rotate-ccw-clock (ex history).

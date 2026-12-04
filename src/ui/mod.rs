@@ -5,6 +5,7 @@
 //! et renvoie une action quand l'utilisateur demande quelque chose.
 
 pub mod dialogs;
+pub mod icons;
 pub mod entry_editor;
 pub mod theme;
 pub mod toast;

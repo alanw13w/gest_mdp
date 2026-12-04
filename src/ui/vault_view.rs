@@ -360,7 +360,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut VaultViewState, vault: &Vault) -> Opt
                     widgets::section_title(ui, "Groupes");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let parent = state.current_group(root);
-                        if widgets::icon_button(ui, "+", "Nouveau groupe dans le groupe affiché").clicked() {
+                        if widgets::glyph_button(ui, "+", "Nouveau groupe dans le groupe affiché").clicked() {
                             state.open_dialog(Dialog::NewGroup { parent, name: String::new() });
                         }
                     });
@@ -545,7 +545,7 @@ fn search_field(ui: &mut egui::Ui, state: &mut VaultViewState) {
     if state.shortcuts_enabled() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
         ui.memory_mut(|m| m.request_focus(id));
     }
-    if state.is_searching() && widgets::icon_button(ui, "✕", "Effacer la recherche").clicked() {
+    if state.is_searching() && widgets::glyph_button(ui, "✕", "Effacer la recherche").clicked() {
         state.clear_search();
     }
     let width = ui.available_width().min(460.0);

@@ -7,6 +7,8 @@ description = "Gestionnaire de mots de passe de démonstration basé sur le form
 [dependencies]
 # Interface graphique (egui en mode immédiat + fenêtre native)
 eframe = { version = "0.38", features = ["persistence"] }
+# Affichage des icônes SVG (moteur resvg)
+egui_extras = { version = "0.38", features = ["svg"] }
 # Sérialisation (liste des bases récentes sauvegardée par eframe)
 serde = { version = "1", features = ["derive"] }
 # Lecture/écriture des bases KeePass (.kdbx) ; `save_kdbx4` active l'écriture

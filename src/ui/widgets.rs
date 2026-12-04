@@ -4,11 +4,16 @@
 //! Les parties « calcul » (classe d'un caractère, initiale, couleur de la
 //! pastille) sont des fonctions pures testées en bas du fichier.
 
+// Provisoire : les boutons-icônes servent à partir des tâches 4 à 6 du plan
+// 1.2.0 ; retiré à la tâche 6.
+#![allow(dead_code)]
+
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Label, Layout, Rect, Response,
     RichText, Sense, Stroke, StrokeKind, TextFormat, UiBuilder, text::LayoutJob, vec2,
 };
 
+use super::icons::Icon;
 use super::theme::{self, Palette};
 
 // ---------------------------------------------------------------------------
@@ -254,6 +259,68 @@ pub fn app_logo(ui: &mut egui::Ui, size: f32) {
 }
 
 // ---------------------------------------------------------------------------
+// Icônes (SVG Lucide, voir ui/icons.rs)
+// ---------------------------------------------------------------------------
+
+/// Taille d'une icône, en points (proche de la hauteur du texte).
+pub const ICON_SIZE: f32 = 16.0;
+
+/// L'image d'une icône, teinte de `color`.
+fn icon_image(icon: Icon, color: Color32) -> egui::Image<'static> {
+    egui::Image::new(icon.source()).tint(color).fit_to_exact_size(vec2(ICON_SIZE, ICON_SIZE))
+}
+
+/// Icône seule, non cliquable (devant une valeur, dans une notification).
+pub fn icon(ui: &mut egui::Ui, icon: Icon, color: Color32) -> Response {
+    ui.add(icon_image(icon, color))
+}
+
+/// Le prochain widget ajouté est-il survolé ? (lu dans l'image précédente :
+/// la couleur d'une icône doit être choisie avant de la dessiner).
+fn next_is_hovered(ui: &egui::Ui) -> bool {
+    let id = ui.next_auto_id();
+    ui.ctx().read_response(id).is_some_and(|r| r.hovered())
+}
+
+/// Bouton-icône sans cadre : discret, bleu au survol. `tooltip` est le nom
+/// de l'action (voir `icons::tooltip` pour y ajouter un raccourci).
+pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Response {
+    let p = theme::palette(ui);
+    let color = if next_is_hovered(ui) { p.secondary } else { p.muted };
+    ui.add(egui::Button::image(icon_image(icon, color)).frame(false))
+        .on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Bouton-icône de l'action principale (fond violet plein).
+pub fn primary_icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Response {
+    let p = theme::palette(ui);
+    ui.add(egui::Button::image(icon_image(icon, p.on_accent)).fill(p.accent).stroke(Stroke::NONE))
+        .on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Bouton-icône d'une action destructrice (icône rouge, cadre discret). La
+/// confirmation qui suit garde ses mots.
+pub fn danger_icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> Response {
+    let p = theme::palette(ui);
+    ui.add(egui::Button::image(icon_image(icon, p.danger)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, p.border)))
+        .on_hover_text(tooltip)
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Ligne de menu : icône + mot. `color` colore les deux (rouge pour
+/// « Supprimer le groupe… ») ; par défaut, icône discrète et texte normal.
+pub fn menu_item(ui: &mut egui::Ui, icon: Icon, text: &str, color: Option<Color32>) -> Response {
+    let p = theme::palette(ui);
+    let text = match color {
+        Some(c) => RichText::new(text).color(c),
+        None => RichText::new(text),
+    };
+    ui.add(egui::Button::image_and_text(icon_image(icon, color.unwrap_or(p.muted)), text))
+}
+
+// ---------------------------------------------------------------------------
 // Boutons
 // ---------------------------------------------------------------------------
 
@@ -285,7 +352,7 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> Response {
 }
 
 /// Petit bouton icône sans cadre, avec bulle d'aide.
-pub fn icon_button(ui: &mut egui::Ui, icon: &str, tooltip: &str) -> Response {
+pub fn glyph_button(ui: &mut egui::Ui, icon: &str, tooltip: &str) -> Response {
     let p = theme::palette(ui);
     ui.add(egui::Button::new(RichText::new(icon).size(16.0).color(p.muted)).frame(false))
         .on_hover_text(tooltip)

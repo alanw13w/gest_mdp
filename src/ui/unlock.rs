@@ -269,7 +269,7 @@ fn open_section(ui: &mut egui::Ui, form: &mut UnlockForm, recent: &RecentFiles) 
                         }
                     });
                 });
-                if widgets::icon_button(ui, "✕", "Retirer de la liste (le fichier n'est pas supprimé)").clicked() {
+                if widgets::glyph_button(ui, "✕", "Retirer de la liste (le fichier n'est pas supprimé)").clicked() {
                     forget = Some(path.to_owned());
                 }
             });
