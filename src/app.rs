@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     fn version_comes_from_cargo_toml() {
-        assert_eq!(version_text(), "Gest MDP 1.0.0");
+        assert_eq!(version_text(), "Gest MDP 1.1.0");
     }
 
     #[test]

@@ -1,5 +1,23 @@
 # Journal des versions
 
+## 1.1.0 — 4 décembre 2026
+
+### Enregistrement automatique
+
+- Chaque modification validée (entrée ajoutée, modifiée, supprimée ou
+  restaurée, groupe, corbeille vidée) est écrite sur le disque aussitôt.
+  Plus besoin de « Enregistrer » ; le bouton et Ctrl+S restent pour
+  réessayer après un échec.
+- La copie `.bak` est faite une seule fois par séance : elle garde la base
+  telle qu'elle était à l'ouverture ou au déverrouillage.
+- Si l'écriture échoue, la modification reste en mémoire, un message
+  l'indique et la question « Enregistrer ? » protège toujours à la
+  fermeture et au verrouillage.
+- Base KDBX 3 : rien n'est écrit avant la conversion en KDBX 4, proposée à
+  la première modification (une seule fois par séance).
+- La fenêtre se fige un instant à chaque enregistrement (~0,3 s mesurées
+  avec les réglages Argon2 de Gest MDP).
+
 ## 1.0.0 — 3 décembre 2026
 
 Première version complète. Le détail de la construction, étape par étape,

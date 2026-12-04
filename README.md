@@ -47,9 +47,13 @@ pour vérifier le téléchargement (`Get-FileHash Gest-MDP-setup.exe`).
 - Générateur de mots de passe (longueur, types de caractères, robustesse)
 - Copie de l'utilisateur / du mot de passe ; presse-papiers effacé après 20 s
 - Verrouillage automatique après 5 minutes d'inactivité
-- `*` dans le titre et question avant de fermer s'il reste des
-  modifications non enregistrées, y compris une entrée en cours
-  d'édition pas encore validée
+- Enregistrement automatique : chaque modification validée est écrite
+  sur le disque aussitôt, sans avoir à cliquer sur « Enregistrer »
+- Copie de sécurité `base.kdbx.bak` faite une fois par séance : elle garde
+  la base telle qu'elle était à l'ouverture (ou au déverrouillage)
+- Question avant de fermer ou de verrouiller s'il reste une entrée en
+  cours d'édition pas encore validée, ou un enregistrement raté (`*` dans
+  le titre)
 - Thème clair / sombre (ou celui du système), raccourcis clavier
 - Interface « coffre-fort » : ardoise et laiton, police Atkinson
   Hyperlegible (aucun caractère confondable), mot de passe affiché avec
@@ -142,9 +146,10 @@ la corbeille.
 - Le chiffrement et le format KDBX sont gérés par la bibliothèque
   [`keepass`](https://crates.io/crates/keepass) : aucune cryptographie
   maison.
-- Enregistrement sûr : écriture dans `base.kdbx.tmp`, copie de l'ancienne
-  version en `base.kdbx.bak`, puis remplacement. Un plantage pendant
-  l'écriture ne peut pas abîmer la base.
+- Enregistrement sûr : écriture dans `base.kdbx.tmp`, puis remplacement.
+  Un plantage pendant l'écriture ne peut pas abîmer la base. Au premier
+  enregistrement de la séance, l'ancienne version est copiée en
+  `base.kdbx.bak` ; les enregistrements suivants n'y touchent plus.
 - Conversion KDBX 3 -> KDBX 4 vérifiée : le fichier converti est relu avec
   le mot de passe et comparé à toute la base en mémoire (entrées, mots de
   passe, historique, pièces jointes) avant de remplacer l'original, dont une
@@ -208,9 +213,15 @@ cargo test -- --ignored --nocapture modify_keepassxc4
   donc convertie au premier enregistrement ; KeePass avant 2.35 et KeePassXC
   avant 2.3 ne savent pas lire le résultat (l'original reste disponible).
   Les réglages de chiffrement sont gardés (AES-KDF, pas Argon2).
-- Avec des modifications non enregistrées, le verrouillage automatique pose
-  la question « Enregistrer ? » au lieu de verrouiller : la base reste
-  ouverte tant qu'on n'a pas répondu.
+- L'enregistrement automatique se fait dans le fil de l'interface : la
+  fenêtre se fige un instant après chaque modification (environ 0,3 s avec
+  les réglages d'une base créée par Gest MDP, davantage pour une base aux
+  réglages de chiffrement plus lourds).
+- Une base KDBX 3 n'est pas enregistrée automatiquement tant qu'elle n'a
+  pas été convertie en KDBX 4 (proposé à la première modification).
+- Avec une entrée en cours d'édition ou un enregistrement raté, le
+  verrouillage automatique pose la question « Enregistrer ? » au lieu de
+  verrouiller : la base reste ouverte tant qu'on n'a pas répondu.
 - L'historique des entrées n'est pas raccourci (KeePassXC le fera à son
   prochain enregistrement).
 - Dans le fichier, l'historique n'est plus rangé par date après une

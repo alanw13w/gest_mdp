@@ -545,6 +545,26 @@ limites connues du README.
 
 
 --------------------------------------------------------------------------------
+VERSION 1.1.0 - Enregistrement automatique                        [TERMINÉE]
+--------------------------------------------------------------------------------
+But : ne plus avoir à penser à enregistrer. Design et plan :
+docs/superpowers/specs/2026-12-04-enregistrement-auto-design.md et
+docs/superpowers/plans/2026-12-04-enregistrement-auto.md.
+
+[x] .bak une fois par séance (vault.rs, backup_once) : la copie garde la
+    base telle qu'à l'ouverture ; retentée au prochain enregistrement si
+    elle échoue
+[x] Mesure (cargo test --release -- --ignored --nocapture save_duration) :
+    ~0,3 s par enregistrement avec Argon2id 64 Mio / 10 passes
+[x] Enregistrement après chaque modification (app.rs, save_after_edit) :
+    rien d'écrit si rien n'a changé ; échec -> modification gardée en
+    mémoire et message ; KDBX 3 -> conversion proposée une fois
+[x] cargo test : 158 tests verts ; cargo clippy --all-targets : aucun
+    avertissement
+[x] README, CHANGELOG, version 1.1.0
+
+
+--------------------------------------------------------------------------------
 EXTENSIONS POSSIBLES (si l'envie vient)
 --------------------------------------------------------------------------------
 - Fichier-clé en plus du mot de passe (clé composite KeePass)
