@@ -242,6 +242,12 @@ cargo test -- --ignored --nocapture modify_keepassxc4
 - « Restaurer » ne remet que les champs standards (titre, utilisateur,
   mot de passe, site, notes), pas les champs personnalisés ni les pièces
   jointes de l'ancienne version.
+- L'application peut s'arrêter net quand un autre programme redimensionne
+  sa fenêtre (outil de capture, gestionnaire de fenêtres) : le moteur de
+  rendu (wgpu) reçoit une hauteur aberrante (65 496 pixels) et refuse de
+  continuer. Les modifications déjà enregistrées ne sont pas perdues.
+  Redimensionner la fenêtre à la souris ou l'agrandir ne pose pas de
+  problème.
 - Pas de fichier-clé, de TOTP ni de gestion des pièces jointes.
 - egui et la bibliothèque `keepass` copient les chaînes en interne :
   `zeroize` réduit l'exposition des secrets en mémoire sans l'éliminer.
